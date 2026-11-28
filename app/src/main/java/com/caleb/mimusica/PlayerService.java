@@ -69,6 +69,39 @@ public class PlayerService extends Service
     private ArrayList<Track> queue = new ArrayList<>();
     private int idx = -1;
     private MediaPlayer mp;
+    private final Normalizer norm = new Normalizer();
+    private final java.util.concurrent.ExecutorService normEx = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    /** Normaliza el volumen de la canción que acaba de abrirse (la medida se guarda por canción). */
+    private void applyNorm(final MediaPlayer m, final Track t) {
+        norm.release();
+        if (m == null || t == null) return;
+        if (!Normalizer.enabled(this)) {
+            norm.clear(m);
+            return;
+        }
+        float g = Normalizer.cached(this, t.id);
+        if (!Float.isNaN(g)) {
+            norm.apply(m, g);
+            prefetchNorm();
+            return;
+        }
+        normEx.execute(() -> {
+            final float gg = Normalizer.measure(this, t);
+            h.post(() -> {
+                if (mp == m && Normalizer.enabled(this)) norm.apply(m, gg);
+                prefetchNorm();
+            });
+        });
+    }
+
+    /** Mide por adelantado la canción que sigue para que ya esté lista cuando llegue. */
+    private void prefetchNorm() {
+        if (!Normalizer.enabled(this) || idx < 0 || idx + 1 >= queue.size()) return;
+        final Track nx = queue.get(idx + 1);
+        if (!Float.isNaN(Normalizer.cached(this, nx.id))) return;
+        normEx.execute(() -> Normalizer.measure(this, nx));
+    }
     private boolean prepared, fg, resumeOnFocus;
     private int fails;
     private MediaSession session;
@@ -176,6 +209,8 @@ public class PlayerService extends Service
 
     @Override
     public void onDestroy() {
+        norm.release();
+        normEx.shutdownNow();
         savePos();
         h.removeCallbacks(saver);
         try { am.unregisterAudioDeviceCallback(devCb); } catch (Exception ignored) { }
@@ -317,6 +352,7 @@ public class PlayerService extends Service
             mp.setDataSource(this, t.uri());
             mp.prepare();
             prepared = true;
+            applyNorm(mp, t);
             mp.seekTo(Math.max(0, Math.min(posMs, mp.getDuration() - 300)));
         } catch (Exception e) {
             prepared = false;
@@ -354,6 +390,7 @@ public class PlayerService extends Service
             mp.setDataSource(this, q.get(i).uri());
             mp.prepare();
             prepared = true;
+            applyNorm(mp, q.get(i));
             int d = mp.getDuration();
             mp.seekTo(Math.max(0, Math.min(posMs, d - 500)));
             quiet = true;
@@ -499,6 +536,7 @@ public class PlayerService extends Service
             mp.setDataSource(this, queue.get(i).uri());
             mp.prepare();
             prepared = true;
+            applyNorm(mp, queue.get(i));
             if (requestFocus()) {
                 mp.start();
                 Store.played(this, queue.get(i));
@@ -674,6 +712,13 @@ public class PlayerService extends Service
     }
 
     /* ---------- Sesión multimedia y notificación ---------- */
+
+    /** Activa o desactiva la normalización y la aplica ya a la canción que suena. */
+    void setNormalize(boolean on) {
+        Normalizer.setEnabled(this, on);
+        Track t = current();
+        if (mp != null && prepared && t != null) applyNorm(mp, t);
+    }
 
     private void afterChange() {
         sessionState();

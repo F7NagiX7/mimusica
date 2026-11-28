@@ -533,7 +533,22 @@ public class MainActivity extends Activity implements ServiceConnection {
         bSearch.setOnClickListener(v -> showPage(1));
         ImageButton bFolder = ib(R.drawable.ic_folder, C_TXT);
         bFolder.setOnClickListener(v -> pickFolders());
+        ImageButton bSet = ib(R.drawable.ic_more, C_TXT);
+        bSet.setOnClickListener(v -> {
+            final boolean[] on = {Normalizer.enabled(this)};
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("Ajustes de sonido")
+                    .setMultiChoiceItems(new CharSequence[]{"Normalizar volumen (que todas suenen parecido)"},
+                            on, (dg, which, chk) -> {
+                                on[0] = chk;
+                                if (svc != null) svc.setNormalize(chk);
+                                else Normalizer.setEnabled(this, chk);
+                            })
+                    .setPositiveButton("Listo", null)
+                    .show();
+        });
         head.addView(bFolder, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        head.addView(bSet, new LinearLayout.LayoutParams(dp(44), dp(44)));
         head.addView(bRef, new LinearLayout.LayoutParams(dp(44), dp(44)));
         head.addView(bSearch, new LinearLayout.LayoutParams(dp(44), dp(44)));
         pageHome.addView(head);
