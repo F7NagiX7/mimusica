@@ -2,7 +2,7 @@ name: Compilar APK
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, beta-letra]
   workflow_dispatch:
 
 jobs:
@@ -26,5 +26,5 @@ jobs:
       - name: Guardar APK
         uses: actions/upload-artifact@v4
         with:
-          name: MiMusica-apk
+          name: MiMusica-beta-apk
           path: app/build/outputs/apk/debug/app-debug.apk

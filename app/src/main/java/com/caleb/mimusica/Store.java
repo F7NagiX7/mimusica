@@ -42,6 +42,14 @@ final class Store {
         e.apply();
     }
 
+    /** Palabras marcadas a mano por el usuario: "línea:ms,ms,…;línea:…" */
+    static String taps(Context c, long id) { return prefs(c).getString("wt:" + id, null); }
+
+    static void setTaps(Context c, long id, String v) {
+        if (v == null || v.isEmpty()) prefs(c).edit().remove("wt:" + id).apply();
+        else prefs(c).edit().putString("wt:" + id, v).apply();
+    }
+
     /* ---------- Favoritas ---------- */
 
     static Set<String> favs(Context c) {

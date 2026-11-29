@@ -1009,6 +1009,37 @@ public class MainActivity extends Activity implements ServiceConnection {
         lyrLines.setOrientation(LinearLayout.VERTICAL);
         lyrScroll.addView(lyrLines, new FrameLayout.LayoutParams(MATCH, WRAP));
         lyrBox.addView(lyrScroll, new LinearLayout.LayoutParams(MATCH, 0, 1f));
+
+        tapBar = new LinearLayout(this);
+        tapBar.setOrientation(LinearLayout.VERTICAL);
+        tapBar.setGravity(Gravity.CENTER_HORIZONTAL);
+        tapBar.setPadding(dp(20), dp(10), dp(20), dp(20));
+        tapBar.setBackgroundColor(0xE6101114);
+        tapHint = tv("", 12, C_MUT, false);
+        tapHint.setGravity(Gravity.CENTER);
+        tapBar.addView(tapHint);
+        tapBtn = tv("", 20, 0xFF000000, true);
+        tapBtn.setGravity(Gravity.CENTER);
+        tapBtn.setPadding(dp(16), dp(26), dp(16), dp(26));
+        tapBtn.setBackground(rect(0xFFFFFFFF, dp(28)));
+        tapBtn.setOnTouchListener((vw, ev) -> {
+            if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                doTap();
+                vw.animate().scaleX(0.96f).scaleY(0.96f).setStartDelay(0).setDuration(60).start();
+            } else if (ev.getActionMasked() == MotionEvent.ACTION_UP || ev.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                vw.animate().scaleX(1f).scaleY(1f).setStartDelay(0).setDuration(120).start();
+            }
+            return true;
+        });
+        LinearLayout.LayoutParams tbp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        tbp.topMargin = dp(6);
+        tapBar.addView(tapBtn, tbp);
+        TextView done = pill("Listo", v -> setTapMode(false));
+        LinearLayout.LayoutParams dp2 = new LinearLayout.LayoutParams(WRAP, dp(38));
+        dp2.topMargin = dp(10);
+        tapBar.addView(done, dp2);
+        tapBar.setVisibility(View.GONE);
+        lyrBox.addView(tapBar, new LinearLayout.LayoutParams(MATCH, WRAP));
         lyrBox.setVisibility(View.GONE);
     }
 
@@ -1028,6 +1059,34 @@ public class MainActivity extends Activity implements ServiceConnection {
         if (lyr == null || lyrFor < 0) return;
         lyrOff = delta == Integer.MIN_VALUE ? 0 : Math.max(-30000, Math.min(30000, lyrOff + delta));
         Store.setLyrOffset(this, lyrFor, lyrOff);
+        applyEnv();
+    }
+
+    String spdText() {
+        return lyrSpd == 100 ? "Ritmo normal" : "Ritmo " + lyrSpd + " %";
+    }
+
+    void setSpd(int v) {
+        lyrSpd = Math.max(60, Math.min(150, v));
+        Store.setNum(this, "spd" + lyrFor, lyrSpd);
+    }
+
+    /** Cómo se está sincronizando la letra de esta canción. */
+    String syncInfo() {
+        int ex = 0, au = 0, ma = 0, tx = 0;
+        for (LyrLine v : lines) {
+            if (v == null || v.sp.length == 0) continue;
+            if (v.src == 3) ma++;
+            else if (v.src == 2) ex++;
+            else if (v.src == 1) au++;
+            else tx++;
+        }
+        int tot = ex + au + ma + tx;
+        if (tot == 0) return "Sincronía: abre la letra para ver";
+        if (ma > 0) return "Sincronía: " + ma + " líneas marcadas por ti";
+        if (ex * 2 >= tot) return "Sincronía: tiempos exactos por palabra";
+        if (au * 2 >= tot) return "Sincronía: ajustada con el audio";
+        return envData == null ? "Sincronía: estimada (analizando el audio…)" : "Sincronía: estimada por el texto";
     }
 
     String offsetText() {
@@ -1107,7 +1166,8 @@ public class MainActivity extends Activity implements ServiceConnection {
                 if (c != null && c.id == t.id) reloadLyrics();
                 saveToFile(t, ft);
                 boolean sy = Lyrics.parse(ft).times != null;
-                Toast.makeText(this, sy ? "Letra corregida ✓ (con sincronización)"
+                boolean wd = Lyrics.parse(ft).unitText != null;
+                Toast.makeText(this, wd ? "Letra corregida ✓ (tiempos exactos por palabra)" : sy ? "Letra corregida ✓ (con sincronización)"
                         : "Letra corregida ✓ (solo texto: no encontré una con tiempos)", Toast.LENGTH_LONG).show();
             });
         }).start();
@@ -1141,7 +1201,7 @@ public class MainActivity extends Activity implements ServiceConnection {
     /** Escribe la letra dentro del archivo de música para no tener que corregirla otra vez. */
     void saveToFile(Track t, String text) {
         TagWriter.Edits e = new TagWriter.Edits();
-        e.lyrics = text;
+        e.lyrics = Lyrics.stripWordTags(text);
         pendT = t;
         pendEd = e;
         doWrite();
@@ -1570,7 +1630,7 @@ public class MainActivity extends Activity implements ServiceConnection {
 
     void renderLyrics(boolean force) {
         if (lyr == null || svc == null) return;
-        int idx = lyr.times == null ? -1 : lyr.indexAt(svc.pos() + lyrOff);
+        int idx = lyr.times == null ? -1 : lyr.indexAt(lyrPos());
         if (!force && idx == lyrIdx) return;
         lyrIdx = idx;
         int base = lyr.times == null ? 0xF2FFFFFF : 0x66FFFFFF;
@@ -1594,6 +1654,9 @@ public class MainActivity extends Activity implements ServiceConnection {
         LineSpan[] sp = new LineSpan[0];
         float[] a = new float[0], b = new float[0];   // en qué parte de la línea empieza y termina cada palabra
         float blur = 0f;
+        long[] ws, we;          // tiempos de cada palabra (null = estimados por el texto)
+        int src;                // 0 texto · 1 audio · 2 tiempos exactos de internet · 3 marcados por ti
+        int[][] rg;             // dónde empieza y termina cada palabra en el texto
 
         LyrLine(Context c) {
             super(c);
@@ -1601,6 +1664,211 @@ public class MainActivity extends Activity implements ServiceConnection {
     }
 
     LyrLine[] lines = new LyrLine[0];
+    int[] lineSyl = new int[0];
+    long[] fillMs = new long[0];
+    int spLast = -1;
+    long spAt, spRet;
+    byte[] envData;                 // energía del audio de la canción actual (para la sincronía)
+    long envFor = -1;
+    int lyrSpd = 100;               // ritmo de la letra para esta canción (%)
+    final java.util.concurrent.ExecutorService envEx = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    /** Sílabas de una palabra (grupos de vocales): lo que más se parece a cuánto tarda en cantarse. */
+    static int syl(String w) {
+        int n = 0;
+        boolean in = false;
+        for (int i = 0; i < w.length(); i++) {
+            char c = Character.toLowerCase(w.charAt(i));
+            boolean v = "aeiouyáéíóúüàèìòùâêîôû".indexOf(c) >= 0;
+            if (v && !in) n++;
+            in = v;
+        }
+        return Math.max(1, n);
+    }
+
+    /** Velocidad de canto de ESTA canción y cuánto dura cada línea cantada (el hueco hasta la siguiente incluye pausas). */
+    void estimateFill() {
+        int n = lyr.lines.length;
+        float[] rates = new float[n];
+        int rc = 0;
+        for (int i = 0; i + 1 < n; i++) {
+            long span = lyr.times[i + 1] - lyr.times[i];
+            if (lineSyl[i] >= 3 && span >= 1000 && span <= 9000) rates[rc++] = lineSyl[i] / (span / 1000f);
+        }
+        float rate = 4.5f;
+        if (rc >= 4) {
+            java.util.Arrays.sort(rates, 0, rc);
+            rate = rates[(int) (rc * 0.7f)];
+        }
+        rate = Math.max(2.5f, Math.min(8f, rate));
+        for (int i = 0; i < n; i++) {
+            long span = i + 1 < n ? lyr.times[i + 1] - lyr.times[i] : 5000;
+            long mx = Math.max(200L, (long) (span * 0.95f));
+            long exp = (long) (lineSyl[i] / rate * 1000f);
+            fillMs[i] = Math.min(Math.max(350L, exp), mx);
+        }
+    }
+
+    /** Posición de la canción para la letra: suave (el reproductor la da a saltos) y sin ir hacia atrás. */
+    long lyrPos() {
+        int p = svc.pos();
+        long now = android.os.SystemClock.uptimeMillis();
+        long r;
+        if (!svc.isPlaying() || p != spLast) {
+            spLast = p;
+            spAt = now;
+            r = p;
+        } else {
+            r = p + Math.min(now - spAt, 200L);
+        }
+        r += lyrOff;
+        if (r < spRet && spRet - r < 400) r = spRet;
+        spRet = r;
+        return r;
+    }
+
+    /** Analiza el audio de la canción (una sola vez; queda guardado) y ajusta las palabras a la voz. */
+    void startEnv(final Track t) {
+        envData = null;
+        envFor = -1;
+        envEx.execute(() -> {
+            final byte[] e = Sync.envelope(this, t);
+            h.post(() -> {
+                if (lyrFor != t.id) return;
+                envData = e;
+                envFor = t.id;
+                applyEnv();
+            });
+        });
+    }
+
+    /** Coloca las palabras de cada línea siguiendo el audio (las líneas con tiempos exactos o marcados no se tocan). */
+    void applyEnv() {
+        if (lyr == null || lyr.times == null || envData == null || envFor != lyrFor) return;
+        int n = Math.min(lines.length, lyr.times.length);
+        for (int i = 0; i < n; i++) {
+            LyrLine v = lines[i];
+            if (v == null || v.src >= 2 || v.sp.length == 0 || i >= fillMs.length) continue;
+            long t0 = lyr.times[i] - lyrOff;
+            long tN = (i + 1 < lyr.times.length ? lyr.times[i + 1] : lyr.times[i] + 6000) - lyrOff;
+            long[][] r = Sync.align(envData, v.a, v.b, t0, tN, (long) (fillMs[i] * 1.5f));
+            if (r == null) {
+                v.ws = null;
+                v.we = null;
+                v.src = 0;
+                continue;
+            }
+            for (int k = 0; k < r[0].length; k++) {
+                r[0][k] += lyrOff;
+                r[1][k] += lyrOff;
+            }
+            v.ws = r[0];
+            v.we = r[1];
+            v.src = 1;
+        }
+    }
+
+    /** Marcas guardadas: "línea:ms,ms;línea:ms,ms" → mapa. */
+    java.util.HashMap<Integer, long[]> parseTaps(String s) {
+        java.util.HashMap<Integer, long[]> m = new java.util.HashMap<>();
+        if (s == null) return m;
+        for (String part : s.split(";")) {
+            int c = part.indexOf(':');
+            if (c < 1) continue;
+            try {
+                String[] xs = part.substring(c + 1).split(",");
+                long[] v = new long[xs.length];
+                for (int k = 0; k < xs.length; k++) v[k] = Long.parseLong(xs[k]);
+                m.put(Integer.parseInt(part.substring(0, c)), v);
+            } catch (Exception ignored) {
+            }
+        }
+        return m;
+    }
+
+    String tapsToString(java.util.HashMap<Integer, long[]> m) {
+        StringBuilder sb = new StringBuilder();
+        for (java.util.Map.Entry<Integer, long[]> e : m.entrySet()) {
+            sb.append(e.getKey()).append(':');
+            long[] v = e.getValue();
+            for (int k = 0; k < v.length; k++) sb.append(k > 0 ? "," : "").append(v[k]);
+            sb.append(';');
+        }
+        return sb.toString();
+    }
+
+    java.util.HashMap<Integer, long[]> tapMap = new java.util.HashMap<>();
+    boolean tapMode;
+    int tapLine = -1, tapK;
+    long[] tapBuf;
+    LinearLayout tapBar;
+    TextView tapBtn, tapHint;
+
+    /** Aplica a una línea las marcas hechas por el usuario. */
+    void applyTap(int li) {
+        long[] st = tapMap.get(li);
+        if (st == null || li >= lines.length || lines[li] == null || st.length != lines[li].sp.length) return;
+        LyrLine v = lines[li];
+        long cap = li + 1 < lyr.times.length ? lyr.times[li + 1] - 40 : st[st.length - 1] + 900;
+        v.ws = st.clone();
+        v.we = new long[st.length];
+        for (int k = 0; k < st.length; k++) {
+            v.we[k] = k + 1 < st.length ? Math.max(st[k] + 90, st[k + 1]) : Math.min(Math.max(st[k] + 90, cap), st[k] + 900);
+        }
+        v.src = 3;
+    }
+
+    void setTapMode(boolean on) {
+        tapMode = on;
+        tapLine = -1;
+        tapK = 0;
+        tapBar.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (on) {
+            Toast.makeText(this, "Pon la canción y toca el botón en cada palabra, justo cuando se canta", Toast.LENGTH_LONG).show();
+            tapLabel();
+        }
+    }
+
+    /** Qué palabra toca marcar ahora. */
+    void tapLabel() {
+        if (!tapMode || lyr == null || lyr.times == null || svc == null) return;
+        int li = lyr.indexAt(lyrPos());
+        if (li < 0 || li >= lines.length || lines[li].sp.length == 0) {
+            tapBtn.setText("Esperando la letra…");
+            return;
+        }
+        LyrLine v = lines[li];
+        int k = li == tapLine ? tapK : 0;
+        if (k >= v.sp.length) {
+            tapBtn.setText("✓ Línea lista");
+            return;
+        }
+        CharSequence w = v.getText().subSequence(v.rg[k][0], v.rg[k][1]);
+        tapBtn.setText("TOCA: " + w);
+        tapHint.setText("Palabra " + (k + 1) + " de " + v.sp.length);
+    }
+
+    void doTap() {
+        if (!tapMode || lyr == null || lyr.times == null || svc == null || !svc.isPlaying()) return;
+        long now = lyrPos();
+        int li = lyr.indexAt(now);
+        if (li < 0 || li >= lines.length) return;
+        int n = lines[li].sp.length;
+        if (n == 0) return;
+        if (li != tapLine) {
+            tapLine = li;
+            tapK = 0;
+            tapBuf = new long[n];
+        }
+        if (tapK >= n) return;
+        tapBuf[tapK++] = now;
+        if (tapK == n) {
+            tapMap.put(li, tapBuf.clone());
+            Store.setTaps(this, lyrFor, tapsToString(tapMap));
+            applyTap(li);
+        }
+        tapLabel();
+    }
     float[] fromA, fromS, fromB, toA, toS, toB;
     ValueAnimator lyrTrans;
 
@@ -1608,9 +1876,12 @@ public class MainActivity extends Activity implements ServiceConnection {
         @Override
         public void run() {
             if (!lyricsOpen() || lyr == null || svc == null) return;
-            int idx = lyr.times == null ? -1 : lyr.indexAt(svc.pos() + lyrOff);
+            int idx = lyr.times == null ? -1 : lyr.indexAt(lyrPos());
             renderFull(idx);
-            if (lyr.times != null) karaoke();
+            if (lyr.times != null) {
+                try { karaoke(); } catch (RuntimeException ignored) { }
+            }
+            if (tapMode) tapLabel();
             if (svc.isPlaying()) lyrBox.postOnAnimation(this);
             else lyrBox.postDelayed(this, 120);
         }
@@ -1670,6 +1941,9 @@ public class MainActivity extends Activity implements ServiceConnection {
         lyrLines.removeAllViews();
         int n = lyr.lines.length;
         lines = new LyrLine[n];
+        lineSyl = new int[n];
+        fillMs = new long[n];
+        tapMap = parseTaps(Store.taps(this, lyrFor));
         int H = getResources().getDisplayMetrics().heightPixels;
         View top = new View(this);
         lyrLines.addView(top, new LinearLayout.LayoutParams(MATCH, (int) (H * 0.16f)));
@@ -1687,33 +1961,85 @@ public class MainActivity extends Activity implements ServiceConnection {
                 vw.setPivotY((b - t) / 2f);
             });
             String text = lyr.lines[i];
+            boolean timed = lyr.unitText != null && lyr.unitText[i] != null;
+            if (timed) {
+                StringBuilder tb = new StringBuilder();
+                for (String x : lyr.unitText[i]) tb.append(x);
+                text = tb.toString();
+            }
             SpannableStringBuilder sb = new SpannableStringBuilder(text);
             java.util.ArrayList<int[]> rg = new java.util.ArrayList<>();
-            java.util.regex.Matcher m = word.matcher(text);
-            float total = 0;
-            while (m.find()) {
-                rg.add(new int[]{m.start(), m.end()});
-                total += m.end() - m.start();
+            java.util.ArrayList<Long> tws = new java.util.ArrayList<>(), twe = new java.util.ArrayList<>();
+            if (timed) {
+                int pos = 0;
+                String[] ut = lyr.unitText[i];
+                for (int k = 0; k < ut.length; k++) {
+                    int s0 = pos, e0 = pos + ut[k].length();
+                    pos = e0;
+                    while (s0 < e0 && Character.isWhitespace(text.charAt(s0))) s0++;
+                    while (e0 > s0 && Character.isWhitespace(text.charAt(e0 - 1))) e0--;
+                    if (e0 <= s0) continue;
+                    rg.add(new int[]{s0, e0});
+                    tws.add(lyr.unitStart[i][k]);
+                    twe.add(lyr.unitEnd[i][k]);
+                }
+            } else {
+                java.util.regex.Matcher m = word.matcher(text);
+                while (m.find()) rg.add(new int[]{m.start(), m.end()});
             }
-            LineSpan[] sp = new LineSpan[rg.size()];
-            float[] fa = new float[rg.size()], fb = new float[rg.size()];
+            int wn = rg.size();
+            // peso de cada palabra: sílabas (la última se alarga) y una pausa tras comas y puntos
+            float[] wt = new float[wn], pz = new float[wn];
+            float total = 0, sylSum = 0;
+            for (int k = 0; k < wn; k++) {
+                String w = text.substring(rg.get(k)[0], rg.get(k)[1]);
+                int sy = syl(w);
+                sylSum += sy;
+                wt[k] = timed ? 1f : sy * (k == wn - 1 ? 1.3f : 1f);
+                char last = w.charAt(w.length() - 1);
+                pz[k] = (timed || k == wn - 1) ? 0f : (",;:".indexOf(last) >= 0 ? 0.6f : (".!?…".indexOf(last) >= 0 ? 1f : 0f));
+                total += wt[k] + pz[k];
+            }
+            total = Math.max(0.001f, total);
+            LineSpan[] sp = new LineSpan[wn];
+            float[] fa = new float[wn], fb = new float[wn];
             float cum = 0;
-            for (int k = 0; k < sp.length; k++) {
+            for (int k = 0; k < wn; k++) {
                 sp[k] = new LineSpan(LYR_ON);
                 sb.setSpan(sp[k], rg.get(k)[0], rg.get(k)[1], Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 fa[k] = cum / total;
-                cum += rg.get(k)[1] - rg.get(k)[0];
-                fb[k] = cum / total;
+                fb[k] = (cum + wt[k]) / total;
+                cum += wt[k] + pz[k];
             }
+            lineSyl[i] = Math.max(1, (int) sylSum);
             v.sp = sp;
             v.a = fa;
             v.b = fb;
+            v.rg = rg.toArray(new int[0][]);
+            if (timed && tws.size() == wn && wn > 0) {
+                // si los tiempos de palabra no cuadran con el inicio de la línea (p. ej. vienen relativos), se alinean
+                long t0 = lyr.times != null ? lyr.times[i] : tws.get(0);
+                long shift = Math.abs(tws.get(0) - t0) > 1500 ? t0 - tws.get(0) : 0;
+                long spanEnd = twe.get(wn - 1) + shift - t0;
+                if (spanEnd > 0 && spanEnd < 30000) {
+                    v.ws = new long[wn];
+                    v.we = new long[wn];
+                    for (int k = 0; k < wn; k++) {
+                        v.ws[k] = tws.get(k) + shift;
+                        v.we[k] = twe.get(k) + shift;
+                    }
+                    v.src = 2;
+                }
+            }
             v.setText(sb);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
             if (text.trim().isEmpty()) lp.height = dp(sync ? 30 : 16);
             lyrLines.addView(v, lp);
             lines[i] = v;
         }
+        if (sync) estimateFill();
+        for (Integer li : tapMap.keySet()) applyTap(li);
+        if (sync) applyEnv();
         View bottom = new View(this);
         lyrLines.addView(bottom, new LinearLayout.LayoutParams(MATCH, (int) (H * 0.7f)));
         fullFor = lyr;
@@ -1786,13 +2112,23 @@ public class MainActivity extends Activity implements ServiceConnection {
             return;
         }
         long t0 = lyr.times[i];
-        long span = i + 1 < lyr.times.length ? lyr.times[i + 1] - t0 : 4000;
-        float dur = Math.max(600f, Math.min(span * 0.85f, 7000f));
-        float p = (svc.pos() + lyrOff - t0) / dur;
         LyrLine v = lines[i];
+        long now = lyrPos();
+        if (v.src < 2 && lyrSpd != 100) now = t0 + (long) ((now - t0) * (lyrSpd / 100f));   // ritmo ajustado por canción
+        float dur = i < fillMs.length ? fillMs[i] : 2000f;
+        float p = (now - t0) / dur;
         ArgbEvaluator ev = new ArgbEvaluator();
         for (int k = 0; k < v.sp.length; k++) {
-            float f = (p - v.a[k]) / Math.max(0.0001f, v.b[k] - v.a[k]);
+            float f;
+            if (v.ws != null && k < v.ws.length) {
+                // degradado suave: cada palabra empieza a encenderse un poco antes de la anterior termina
+                float d = Math.max(90L, v.we[k] - v.ws[k]);
+                float lead = v.src >= 2 ? 0.12f : 0.3f;
+                f = (now - (v.ws[k] - lead * d)) / (d * (1f + lead));
+            } else {
+                float wd = Math.max(0.0001f, v.b[k] - v.a[k]);
+                f = (p - (v.a[k] - 0.3f * wd)) / (wd * 1.3f);
+            }
             f = Math.max(0f, Math.min(1f, f));
             f = f * f * (3f - 2f * f);
             v.sp[k].color = (int) ev.evaluate(f, LYR_DIM, LYR_ON);
@@ -2204,6 +2540,41 @@ public class MainActivity extends Activity implements ServiceConnection {
                 lab.setText(offsetText());
             }), new LinearLayout.LayoutParams(WRAP, dp(38)));
             panel.addView(row);
+            panel.addView(menuDivider());
+            TextView info = tv(syncInfo(), 12, C_MUT, false);
+            info.setPadding(dp(20), dp(2), dp(20), dp(2));
+            panel.addView(info);
+            LinearLayout sr = new LinearLayout(this);
+            sr.setGravity(Gravity.CENTER_VERTICAL);
+            sr.setPadding(dp(20), dp(6), dp(20), dp(6));
+            final TextView sl = tv(spdText(), 13, C_MUT, false);
+            sl.setGravity(Gravity.CENTER);
+            sr.addView(pill("Más lento", v -> {
+                setSpd(lyrSpd - 5);
+                sl.setText(spdText());
+            }), new LinearLayout.LayoutParams(WRAP, dp(38)));
+            sl.setOnClickListener(v -> {
+                setSpd(100);
+                sl.setText(spdText());
+            });
+            sr.addView(sl, new LinearLayout.LayoutParams(0, WRAP, 1f));
+            sr.addView(pill("Más rápido", v -> {
+                setSpd(lyrSpd + 5);
+                sl.setText(spdText());
+            }), new LinearLayout.LayoutParams(WRAP, dp(38)));
+            panel.addView(sr);
+            panel.addView(menuItem(R.drawable.ic_edit, "Marcar palabras tú mismo", d, () -> {
+                if (!lyricsOpen()) openLyrics();
+                setTapMode(true);
+            }));
+            if (!tapMap.isEmpty()) {
+                panel.addView(menuItem(R.drawable.ic_trash, "Borrar mis marcas de esta canción", d, () -> {
+                    tapMap.clear();
+                    Store.setTaps(this, lyrFor, null);
+                    fullReady = false;
+                    Toast.makeText(this, "Marcas borradas", Toast.LENGTH_SHORT).show();
+                }));
+            }
         }
         d.setContentView(panel);
         android.view.Window w = d.getWindow();
@@ -2228,6 +2599,10 @@ public class MainActivity extends Activity implements ServiceConnection {
         lyrIdx = -2;
         lyrRaw = null;
         lyrOff = Store.lyrOffset(this, t.id);
+        lyrSpd = Store.num(this, "spd" + t.id, 100);
+        envData = null;
+        envFor = -1;
+        if (tapMode) setTapMode(false);
         lyricsCard.setVisibility(View.GONE);
         if (lyricsOpen() && !lyrKeep) closeLyrics();
         lyrKeep = false;
@@ -2246,6 +2621,7 @@ public class MainActivity extends Activity implements ServiceConnection {
                 if (lyrFor != t.id) return;
                 lyr = fd;
                 lyrRaw = ft;
+                if (fd != null && fd.times != null) startEnv(t);
                 if (fd == null) {
                     if (lyricsOpen()) closeLyrics();
                     lyrBody.setTextColor(0x99FFFFFF);

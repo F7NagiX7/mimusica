@@ -17,7 +17,7 @@
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
-        android:label="Mi Música"
+        android:label="Mi Música β"
         android:theme="@android:style/Theme.Material.NoActionBar">
 
         <activity
