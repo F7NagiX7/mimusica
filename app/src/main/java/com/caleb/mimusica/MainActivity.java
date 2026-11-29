@@ -524,8 +524,6 @@ public class MainActivity extends Activity implements ServiceConnection {
         head.setPadding(dp(16), dp(10), dp(6), 0);
         LinearLayout tb = new LinearLayout(this);
         tb.setOrientation(LinearLayout.VERTICAL);
-        tb.addView(tv("Mi Música", 20, C_TXT, true));
-        tb.addView(tv("Tu música, sin internet", 12, C_MUT, false));
         head.addView(tb, new LinearLayout.LayoutParams(0, WRAP, 1f));
         ImageButton bRef = ib(R.drawable.ic_refresh, C_TXT);
         bRef.setOnClickListener(v -> ask());
