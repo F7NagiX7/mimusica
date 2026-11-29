@@ -23,10 +23,28 @@ final class Fonts {
 
     private static Typeface regular, bold;
 
+    private static File dir(Context c) {
+        File d = new File(c.getFilesDir(), "fonts");
+        if (!d.exists()) d.mkdirs();
+        return d;
+    }
+
+    private static android.content.SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences("mimusica", Context.MODE_PRIVATE);
+    }
+
     static void load(Context c) {
         regular = null;
         bold = null;
-        File f = new File(c.getFilesDir(), "font.ttf");
+        // fuente única de versiones anteriores
+        File old = new File(c.getFilesDir(), "font.ttf");
+        if (old.exists()) {
+            File nf = new File(dir(c), prefs(c).getString("fontname", "Fuente propia").replaceAll("[^\\p{L}\\p{N} _-]", "") + ".ttf");
+            if (old.renameTo(nf)) prefs(c).edit().putString("fontfile", nf.getName()).apply();
+        }
+        String sel = prefs(c).getString("fontfile", null);
+        if (sel == null) return;
+        File f = new File(dir(c), sel);
         if (!f.exists()) return;
         try {
             Typeface t = Typeface.createFromFile(f);
@@ -45,18 +63,51 @@ final class Fonts {
     /** Fuente en negrita (la misma fuente con negrita; null = la del sistema). */
     static Typeface boldFace() { return bold; }
 
-    static String name(Context c) {
-        File f = new File(c.getFilesDir(), "font.ttf");
-        if (!f.exists() || regular == null) return "Fuente del sistema";
-        return c.getSharedPreferences("mimusica", Context.MODE_PRIVATE).getString("fontname", "Fuente propia");
+    /** Archivos de fuente guardados en la app (ya importados). */
+    static String[] saved(Context c) {
+        String[] n = dir(c).list();
+        if (n == null) return new String[0];
+        java.util.Arrays.sort(n, String.CASE_INSENSITIVE_ORDER);
+        return n;
     }
 
-    static void reset(Context c) {
-        new File(c.getFilesDir(), "font.ttf").delete();
-        c.getSharedPreferences("mimusica", Context.MODE_PRIVATE).edit().remove("fontname").apply();
-        regular = null;
-        bold = null;
+    static String label(String file) {
+        int dot = file.lastIndexOf('.');
+        return dot > 0 ? file.substring(0, dot) : file;
     }
+
+    static Typeface sample(Context c, String file) {
+        try {
+            return Typeface.createFromFile(new File(dir(c), file));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Archivo activo, o null si se usa la fuente del sistema. */
+    static String active(Context c) {
+        return regular == null ? null : prefs(c).getString("fontfile", null);
+    }
+
+    static String name(Context c) {
+        String a = active(c);
+        return a == null ? "Predeterminada del sistema" : label(a);
+    }
+
+    /** Elige una fuente guardada (null = la predeterminada del sistema). */
+    static void select(Context c, String file) {
+        if (file == null) prefs(c).edit().remove("fontfile").apply();
+        else prefs(c).edit().putString("fontfile", file).apply();
+        load(c);
+    }
+
+    static void delete(Context c, String file) {
+        new File(dir(c), file).delete();
+        if (file.equals(prefs(c).getString("fontfile", null))) select(c, null);
+    }
+
+    /** Quita la fuente propia y vuelve a la del sistema (las importadas siguen guardadas). */
+    static void reset(Context c) { select(c, null); }
 
     /** Importa la fuente elegida. Devuelve null si salió bien o el motivo si no. (Lento: fuera del hilo principal.) */
     static String importFont(Context c, Uri uri) {
@@ -95,15 +146,16 @@ final class Fonts {
                 return "Android no pudo abrir esa fuente; puede estar dañada.";
             }
             if (t == null) return "Android no pudo abrir esa fuente; puede estar dañada.";
-            File dst = new File(c.getFilesDir(), "font.ttf");
+            String base = displayName(c, uri).replaceAll("[^\\p{L}\\p{N} _-]", "").trim();
+            if (base.isEmpty()) base = "Fuente";
+            File dst = new File(dir(c), base + ".ttf");
             if (dst.exists()) dst.delete();
             if (!tmp.renameTo(dst)) {
                 try (FileOutputStream fo = new FileOutputStream(dst)) {
                     fo.write(data);
                 }
             }
-            c.getSharedPreferences("mimusica", Context.MODE_PRIVATE).edit()
-                    .putString("fontname", displayName(c, uri)).apply();
+            prefs(c).edit().putString("fontfile", dst.getName()).apply();
             load(c);
             return regular == null ? "Android no pudo usar esa fuente." : null;
         } catch (Exception e) {

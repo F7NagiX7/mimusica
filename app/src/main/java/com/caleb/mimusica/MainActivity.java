@@ -1903,28 +1903,84 @@ public class MainActivity extends Activity implements ServiceConnection {
                 }).show();
     }
 
+    /** Lista de fuentes: la predeterminada siempre primera; luego las que importaste; al final, importar otra. */
     void fontDialog() {
-        boolean has = Fonts.custom() != null;
-        String[] opts = has ? new String[]{"Importar otra fuente", "Volver a la fuente del sistema"}
-                : new String[]{"Importar fuente"};
-        new android.app.AlertDialog.Builder(this)
-                .setTitle("Fuente")
-                .setMessage("Funciona con archivos TTF, OTF, TTC y WOFF. (WOFF2 no es compatible con Android.)")
-                .setItems(opts, (dg, w) -> {
-                    if (w == 0) {
-                        Intent it = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                        it.addCategory(Intent.CATEGORY_OPENABLE);
-                        it.setType("*/*");
-                        try {
-                            startActivityForResult(it, REQ_FONT);
-                        } catch (Exception e) {
-                            Toast.makeText(this, "No hay un explorador de archivos disponible", Toast.LENGTH_LONG).show();
-                        }
-                    } else {
-                        Fonts.reset(this);
-                        recreate();
-                    }
-                }).show();
+        final android.app.Dialog d = new android.app.Dialog(this);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF202124);
+        bg.setCornerRadius(dp(20));
+        bg.setStroke(dp(1), 0x22FFFFFF);
+        panel.setBackground(bg);
+        panel.setPadding(0, dp(8), 0, dp(10));
+        TextView title = tv("Fuente", 20, C_TXT, true);
+        title.setPadding(dp(20), dp(10), dp(20), dp(2));
+        panel.addView(title);
+        TextView hint = tv("Elige una o importa la tuya (TTF, OTF, TTC o WOFF). Mantén presionada una para borrarla.", 12, C_MUT, false);
+        hint.setPadding(dp(20), 0, dp(20), dp(6));
+        panel.addView(hint);
+
+        String act = Fonts.active(this);
+        panel.addView(fontRow("Predeterminada del sistema", null, null, act == null, d));
+        for (String f : Fonts.saved(this)) panel.addView(fontRow(Fonts.label(f), f, Fonts.sample(this, f), f.equals(act), d));
+        panel.addView(menuDivider());
+        panel.addView(menuItem(R.drawable.ic_add_font, "Importar fuente de mis archivos", d, () -> {
+            Intent it = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            it.addCategory(Intent.CATEGORY_OPENABLE);
+            it.setType("*/*");
+            try {
+                startActivityForResult(it, REQ_FONT);
+            } catch (Exception e) {
+                Toast.makeText(this, "No hay un explorador de archivos disponible", Toast.LENGTH_LONG).show();
+            }
+        }));
+        ScrollView sv = new ScrollView(this);
+        sv.addView(panel);
+        d.setContentView(sv);
+        if (d.getWindow() != null) {
+            d.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+            d.getWindow().setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.92f), WRAP);
+        }
+        d.show();
+    }
+
+    View fontRow(String label, final String file, Typeface face, boolean on, final android.app.Dialog d) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(dp(20), 0, dp(20), 0);
+        TextView tx = one(tv(label, 17, 0xFFE8E8EC, false));
+        if (face != null) tx.setTypeface(face);
+        r.addView(tx, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        if (on) {
+            TextView ck = tv("✓", 18, acc, true);
+            r.addView(ck);
+        }
+        r.setOnClickListener(v -> {
+            d.dismiss();
+            if (on) return;
+            Fonts.select(this, file);
+            recreate();
+        });
+        if (file != null) {
+            r.setOnLongClickListener(v -> {
+                d.dismiss();
+                new android.app.AlertDialog.Builder(this)
+                        .setTitle("¿Borrar \"" + label + "\"?")
+                        .setPositiveButton("Borrar", (dg, w) -> {
+                            boolean was = on;
+                            Fonts.delete(this, file);
+                            if (was) recreate();
+                            else fontDialog();
+                        })
+                        .setNegativeButton("Cancelar", null).show();
+                return true;
+            });
+        }
+        press(r);
+        r.setLayoutParams(new LinearLayout.LayoutParams(MATCH, dp(52)));
+        return r;
     }
 
     void importFont(final Uri uri) {
