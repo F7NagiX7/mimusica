@@ -231,7 +231,7 @@ final class Sync {
 
     private static long at(float f, long start, long span, float[] mass, float tot, float alpha, int i0, int f0) {
         long lin = start + (long) (f * span);
-        if (alpha <= 0f) return lin;
+        if (alpha <= 0f || f <= 0.001f || f >= 0.999f) return lin;   // el inicio y el final del canto no se mueven
         float target = f * tot;
         int j = 0;
         while (j < mass.length - 1 && mass[j] < target) j++;
