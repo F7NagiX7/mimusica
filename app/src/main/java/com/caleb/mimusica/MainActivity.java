@@ -527,7 +527,7 @@ public class MainActivity extends Activity implements ServiceConnection {
 
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setPadding(dp(16), dp(10), dp(6), 0);
+        head.setPadding(dp(16), 0, dp(6), 0);
         LinearLayout tb = new LinearLayout(this);
         tb.setOrientation(LinearLayout.VERTICAL);
         head.addView(tb, new LinearLayout.LayoutParams(0, WRAP, 1f));
@@ -539,14 +539,14 @@ public class MainActivity extends Activity implements ServiceConnection {
         bFolder.setOnClickListener(v -> pickFolders());
         ImageButton bSet = ib(R.drawable.ic_settings, C_TXT);
         bSet.setOnClickListener(v -> showSettings());
-        head.addView(bFolder, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        head.addView(bSet, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        head.addView(bRef, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        head.addView(bSearch, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        head.addView(bFolder, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        head.addView(bSet, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        head.addView(bRef, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        head.addView(bSearch, new LinearLayout.LayoutParams(dp(40), dp(40)));
         pageHome.addView(head);
 
         greetTv = tv(greeting(), 30, C_TXT, true);
-        greetTv.setPadding(dp(16), dp(14), dp(16), 0);
+        greetTv.setPadding(dp(16), dp(0), dp(16), 0);
         pageHome.addView(greetTv);
         TextView sub = tv("Que la música te acompañe hoy.", 14, C_MUT, false);
         sub.setPadding(dp(16), dp(2), dp(16), dp(12));
