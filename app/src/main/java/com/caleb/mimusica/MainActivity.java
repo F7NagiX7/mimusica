@@ -13,6 +13,7 @@ import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.database.Cursor;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.Typeface;
@@ -478,7 +479,8 @@ public class MainActivity extends Activity implements ServiceConnection {
             }
             View[] w = (View[]) v.getTag();
             Group g = d.get(i);
-            Art.bind(MainActivity.this, (ImageView) w[0], g.tracks.get(0), 320);
+            if (circular) Art.bindArtist(MainActivity.this, (ImageView) w[0], g.name, g.tracks.get(0), 320);
+            else Art.bind(MainActivity.this, (ImageView) w[0], g.tracks.get(0), 320);
             ((TextView) w[1]).setText(g.name);
             int n = g.tracks.size();
             ((TextView) w[2]).setText(circular ? n + (n == 1 ? " canción" : " canciones") : g.sub);
@@ -783,6 +785,12 @@ public class MainActivity extends Activity implements ServiceConnection {
         DisplayMetrics dm = getResources().getDisplayMetrics();
         int side = Math.min(dm.widthPixels - dp(40), (int) (dm.heightPixels * 0.40f));
         pArt = new ImageView(this);
+        pArt.setOnLongClickListener(v -> {
+            Track cur = svc == null ? null : svc.current();
+            if (cur == null) return false;
+            coverSearch(cur);
+            return true;
+        });
         round(pArt, dp(20));
         pArt.setElevation(dp(14));
         LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(side, side);
@@ -1343,6 +1351,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             panel.addView(menuDivider());
         }
         panel.addView(menuItem(R.drawable.ic_edit, "Editar etiquetas", d, () -> editTags(t)));
+        panel.addView(menuItem(R.drawable.ic_search, "Buscar carátula en internet", d, () -> coverSearch(t)));
         panel.addView(menuItem(R.drawable.ic_share, "Compartir", d, () -> {
             Intent si = new Intent(Intent.ACTION_SEND);
             si.setType("audio/*");
@@ -2169,6 +2178,165 @@ public class MainActivity extends Activity implements ServiceConnection {
         }).start();
     }
 
+    /* ====================== Carátulas y fotos de artista (internet) ====================== */
+
+    interface PickCb { void pick(Covers.Cand c); }
+
+    final java.util.concurrent.ExecutorService thumbEx = java.util.concurrent.Executors.newFixedThreadPool(3);
+
+    /** Cuadrícula de opciones con miniaturas; al tocar una se llama a cb. */
+    void showPicker(String title, ArrayList<Covers.Cand> cs, boolean circle, final Runnable restore, final PickCb cb) {
+        final android.app.Dialog d = soft(new android.app.Dialog(this));
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF202124);
+        bg.setCornerRadius(dp(20));
+        bg.setStroke(dp(1), 0x22FFFFFF);
+        panel.setBackground(bg);
+        panel.setPadding(dp(12), dp(14), dp(12), dp(12));
+        TextView tt = tv(title, 19, C_TXT, true);
+        tt.setPadding(dp(8), 0, dp(8), dp(2));
+        panel.addView(tt);
+        TextView sub = tv("Toca la que quieras usar", 12, C_MUT, false);
+        sub.setPadding(dp(8), 0, dp(8), dp(8));
+        panel.addView(sub);
+        int cell = (int) ((getResources().getDisplayMetrics().widthPixels * 0.92f - dp(24)) / 3) - dp(8);
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout row = null;
+        for (int i = 0; i < cs.size(); i++) {
+            if (i % 3 == 0) {
+                row = new LinearLayout(this);
+                grid.addView(row, new LinearLayout.LayoutParams(MATCH, WRAP));
+            }
+            final Covers.Cand c = cs.get(i);
+            LinearLayout it = new LinearLayout(this);
+            it.setOrientation(LinearLayout.VERTICAL);
+            it.setPadding(dp(4), dp(4), dp(4), dp(8));
+            final ImageView iv = new ImageView(this);
+            if (circle) makeCircle(iv);
+            else round(iv, dp(10));
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            GradientDrawable ph = new GradientDrawable();
+            ph.setColor(0xFF2E3036);
+            iv.setBackground(ph);
+            it.addView(iv, new LinearLayout.LayoutParams(cell, cell));
+            TextView lb = tv(c.label, 11, C_MUT, false);
+            lb.setMaxLines(2);
+            lb.setEllipsize(TextUtils.TruncateAt.END);
+            lb.setGravity(circle ? Gravity.CENTER : Gravity.START);
+            it.addView(lb, new LinearLayout.LayoutParams(cell, WRAP));
+            it.setOnClickListener(v -> {
+                d.dismiss();
+                cb.pick(c);
+            });
+            press(it);
+            row.addView(it, new LinearLayout.LayoutParams(0, WRAP, 1f));
+            thumbEx.execute(() -> {
+                final Bitmap b = Covers.thumb(c.thumb);
+                if (b != null) h.post(() -> iv.setImageBitmap(b));
+            });
+        }
+        if (row != null) {
+            int left = 3 - cs.size() % 3;
+            if (left < 3) for (int k = 0; k < left; k++) row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        }
+        ScrollView sv = new ScrollView(this);
+        sv.addView(grid);
+        panel.addView(sv, new LinearLayout.LayoutParams(MATCH, 0, 1f));
+        if (restore != null) {
+            TextView rs = pill("Volver a la original", v -> {
+                d.dismiss();
+                restore.run();
+            });
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(WRAP, dp(38));
+            rp.topMargin = dp(8);
+            rp.gravity = Gravity.CENTER_HORIZONTAL;
+            panel.addView(rs, rp);
+        }
+        d.setContentView(panel);
+        if (d.getWindow() != null) {
+            d.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+            d.getWindow().setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.92f),
+                    (int) (getResources().getDisplayMetrics().heightPixels * 0.78f));
+            d.getWindow().setDimAmount(0.6f);
+        }
+        d.show();
+    }
+
+    /** Después de cambiar una imagen: vuelve a dibujar todo lo que la usa. */
+    void artChanged() {
+        Art.refreshAll();
+        musicAdapter.notifyDataSetChanged();
+        searchAdapter.notifyDataSetChanged();
+        libAdapter.notifyDataSetChanged();
+        albumAdapter.notifyDataSetChanged();
+        artistAdapter.notifyDataSetChanged();
+        if (artistOpen() && !artTracks.isEmpty()) {
+            Art.bindArtist(this, artPic, artSrc, artTracks.get(0), 400);
+            artAdapter.notifyDataSetChanged();
+        }
+        rebuildHome();
+        themeFor = -1;
+        refresh();
+        if (svc != null) svc.artChanged();
+    }
+
+    void coverSearch(final Track t) {
+        Toast.makeText(this, "Buscando carátulas…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            final ArrayList<Covers.Cand> cs = Covers.coverCandidates(Online.cleanTitle(t.title), Online.cleanArtist(t.artist), t.album);
+            h.post(() -> {
+                if (cs.isEmpty()) {
+                    Toast.makeText(this, "No encontré carátulas. ¿Hay internet? También puedes corregir el título o el artista.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                final java.io.File f = Art.coverFile(this, t);
+                showPicker("Elige la carátula", cs, false, f.exists() ? () -> {
+                    f.delete();
+                    artChanged();
+                } : null, c -> saveImage(c, f, "Carátula cambiada ✓"));
+            });
+        }).start();
+    }
+
+    void artistSearch() {
+        if (artSrc == null || artSrc.isEmpty()) return;
+        final String name = artSrc;
+        Toast.makeText(this, "Buscando fotos de " + name + "…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            final ArrayList<Covers.Cand> cs = Covers.artistCandidates(Online.cleanArtist(name));
+            h.post(() -> {
+                if (cs.isEmpty()) {
+                    Toast.makeText(this, "No encontré fotos de ese artista. ¿Hay internet?", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                final java.io.File f = Art.artistFile(this, name);
+                showPicker("Foto de " + name, cs, true, f.exists() ? () -> {
+                    f.delete();
+                    artChanged();
+                } : null, c -> saveImage(c, f, "Foto cambiada ✓"));
+            });
+        }).start();
+    }
+
+    void saveImage(final Covers.Cand c, final java.io.File dst, final String ok) {
+        Toast.makeText(this, "Guardando…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            final String err = Covers.save(c.full, dst);
+            h.post(() -> {
+                if (err != null) {
+                    Toast.makeText(this, err, Toast.LENGTH_LONG).show();
+                } else {
+                    Toast.makeText(this, ok, Toast.LENGTH_SHORT).show();
+                    artChanged();
+                }
+            });
+        }).start();
+    }
+
     /** Menú de la letra: corregir, editar y ajustar la sincronía. */
     void showLyricsMenu() {
         final android.app.Dialog d = soft(new android.app.Dialog(this));
@@ -2431,7 +2599,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         c.setGravity(Gravity.CENTER_HORIZONTAL);
         ImageView iv = new ImageView(this);
         makeCircle(iv);
-        Art.bind(this, iv, g.tracks.get(0), 320);
+        Art.bindArtist(this, iv, g.name, g.tracks.get(0), 320);
         c.addView(iv, new LinearLayout.LayoutParams(dp(80), dp(80)));
         TextView a = one(tv(g.name, 12, C_TXT, false));
         a.setGravity(Gravity.CENTER);
@@ -2475,6 +2643,10 @@ public class MainActivity extends Activity implements ServiceConnection {
         artCount = tv("", 13, C_MUT, false);
         artCount.setGravity(Gravity.CENTER);
         head.addView(artCount, new LinearLayout.LayoutParams(MATCH, WRAP));
+        TextView photoBtn = pill("Buscar foto del artista", v -> artistSearch());
+        LinearLayout.LayoutParams pbp = new LinearLayout.LayoutParams(WRAP, dp(36));
+        pbp.topMargin = dp(10);
+        head.addView(photoBtn, pbp);
         LinearLayout btns = new LinearLayout(this);
         btns.setGravity(Gravity.CENTER);
         artPlay = tv("Reproducir", 14, 0xFF000000, true);
@@ -2533,7 +2705,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         artName.setText(g.name);
         int n = artTracks.size();
         artCount.setText(n + (n == 1 ? " canción" : " canciones"));
-        Art.bind(this, artPic, artTracks.get(0), 400);
+        Art.bindArtist(this, artPic, g.name, artTracks.get(0), 400);
         artFade.setTop(tint);
         GradientDrawable pb = new GradientDrawable();
         pb.setColor(acc);

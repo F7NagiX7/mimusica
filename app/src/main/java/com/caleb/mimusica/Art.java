@@ -15,7 +15,9 @@ import android.util.LruCache;
 import android.util.Size;
 import android.widget.ImageView;
 
+import java.io.File;
 import java.io.InputStream;
+import java.util.Locale;
 import java.util.HashSet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -44,8 +46,57 @@ final class Art {
         return base * 3 + bucket(px);
     }
 
+    /** Carátulas y fotos elegidas por el usuario (buscadas en internet): se guardan dentro de la app. */
+    private static File dir(Context c) {
+        File d = new File(c.getFilesDir(), "covers");
+        if (!d.exists()) d.mkdirs();
+        return d;
+    }
+
+    static File coverFile(Context c, Track t) {
+        return new File(dir(c), "c" + (t.albumId > 0 ? t.albumId : -t.id) + ".jpg");
+    }
+
+    static File artistFile(Context c, String name) {
+        return new File(dir(c), "a" + Integer.toHexString(name.trim().toLowerCase(Locale.ROOT).hashCode()) + ".jpg");
+    }
+
+    /** Después de cambiar una imagen: olvida lo guardado en memoria para que se vuelva a cargar. */
+    static void refreshAll() {
+        CACHE.evictAll();
+        MISS.clear();
+        COLORS.evictAll();
+    }
+
+    private static Bitmap decodeFile(File f, int px) {
+        try {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(f.getPath(), o);
+            o.inSampleSize = sample(o.outWidth, o.outHeight, px);
+            o.inJustDecodeBounds = false;
+            o.inPreferredConfig = Bitmap.Config.RGB_565;
+            return BitmapFactory.decodeFile(f.getPath(), o);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static long keyOfArtist(String name, int px) {
+        return (1L << 40) + (name.trim().toLowerCase(Locale.ROOT).hashCode() & 0x7fffffffL) * 3 + bucket(px);
+    }
+
+    /** Foto de un artista: la que elegiste, o la portada de su primera canción si no hay. */
+    static void bindArtist(Context ctx, ImageView iv, String name, Track t, int px) {
+        bindImpl(ctx, iv, t, px, name);
+    }
+
     static void bind(Context ctx, final ImageView iv, final Track t, final int px) {
-        final long key = keyOf(t, px);
+        bindImpl(ctx, iv, t, px, null);
+    }
+
+    private static void bindImpl(Context ctx, final ImageView iv, final Track t, final int px, final String artist) {
+        final long key = artist != null ? keyOfArtist(artist, px) : keyOf(t, px);
         iv.setTag(key);
         iv.setAlpha(1f);
         Bitmap b = CACHE.get(key);
@@ -59,7 +110,12 @@ final class Art {
         EX.execute(new Runnable() {
             @Override
             public void run() {
-                final Bitmap r = decode(app, t, px);
+                Bitmap rr = null;
+                if (artist != null) {
+                    File af = artistFile(app, artist);
+                    if (af.exists()) rr = decodeFile(af, px);
+                }
+                final Bitmap r = rr != null ? rr : decode(app, t, px);
                 MAIN.post(new Runnable() {
                     @Override
                     public void run() {
@@ -166,6 +222,11 @@ final class Art {
     }
 
     private static Bitmap decode(Context c, Track t, int px) {
+        File cf = coverFile(c, t);
+        if (cf.exists()) {
+            Bitmap o = decodeFile(cf, px);
+            if (o != null) return o;
+        }
         if (Build.VERSION.SDK_INT >= 29) {
             try {
                 Bitmap b = c.getContentResolver().loadThumbnail(t.uri(), new Size(px, px), null);

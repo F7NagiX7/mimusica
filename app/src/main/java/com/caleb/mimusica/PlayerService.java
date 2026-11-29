@@ -501,6 +501,14 @@ public class PlayerService extends Service
         return ph;
     }
 
+    /** La carátula cambió: vuelve a cargarla para la notificación y la pantalla de bloqueo. */
+    void artChanged() {
+        Track t = current();
+        if (t == null) return;
+        artFor = -1;
+        loadArt(t);
+    }
+
     private void loadArt(final Track t) {
         if (t.id == artFor) return;
         artFor = t.id;
