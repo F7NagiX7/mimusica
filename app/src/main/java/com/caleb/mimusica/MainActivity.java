@@ -8,6 +8,7 @@ import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
@@ -125,6 +126,7 @@ public class MainActivity extends Activity implements ServiceConnection {
     Track pendT;
     TagWriter.Edits pendEd;
     static final int REQ_DELETE = 78;
+    static final int REQ_FONT = 79;
     Track delT;
     LinearLayout lyrLines;
     TextView lyrSub;
@@ -199,7 +201,9 @@ public class MainActivity extends Activity implements ServiceConnection {
         t.setText(s);
         t.setTextSize(sp);
         t.setTextColor(color);
-        if (bold) t.setTypeface(null, Typeface.BOLD);
+        Typeface cf = Fonts.custom();
+        if (cf != null) t.setTypeface(bold ? Fonts.boldFace() : cf);
+        else if (bold) t.setTypeface(null, Typeface.BOLD);
         return t;
     }
 
@@ -472,6 +476,7 @@ public class MainActivity extends Activity implements ServiceConnection {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        Fonts.load(this);
         winFade = new Fade(tint, C_BG, 0.6f);
         playerFade = new Fade(tint, C_BG, 0.65f);
         lyrFade = new Fade(tint, C_BG, 1f);
@@ -531,20 +536,8 @@ public class MainActivity extends Activity implements ServiceConnection {
         bSearch.setOnClickListener(v -> showPage(1));
         ImageButton bFolder = ib(R.drawable.ic_folder, C_TXT);
         bFolder.setOnClickListener(v -> pickFolders());
-        ImageButton bSet = ib(R.drawable.ic_more, C_TXT);
-        bSet.setOnClickListener(v -> {
-            final boolean[] on = {Normalizer.enabled(this)};
-            new android.app.AlertDialog.Builder(this)
-                    .setTitle("Ajustes de sonido")
-                    .setMultiChoiceItems(new CharSequence[]{"Normalizar volumen (que todas suenen parecido)"},
-                            on, (dg, which, chk) -> {
-                                on[0] = chk;
-                                if (svc != null) svc.setNormalize(chk);
-                                else Normalizer.setEnabled(this, chk);
-                            })
-                    .setPositiveButton("Listo", null)
-                    .show();
-        });
+        ImageButton bSet = ib(R.drawable.ic_settings, C_TXT);
+        bSet.setOnClickListener(v -> showSettings());
         head.addView(bFolder, new LinearLayout.LayoutParams(dp(44), dp(44)));
         head.addView(bSet, new LinearLayout.LayoutParams(dp(44), dp(44)));
         head.addView(bRef, new LinearLayout.LayoutParams(dp(44), dp(44)));
@@ -1205,7 +1198,9 @@ public class MainActivity extends Activity implements ServiceConnection {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
-        if (req == REQ_WRITE) {
+        if (req == REQ_FONT) {
+            if (res == RESULT_OK && data != null && data.getData() != null) importFont(data.getData());
+        } else if (req == REQ_WRITE) {
             if (res == RESULT_OK) {
                 doWrite();
             } else {
@@ -1513,13 +1508,17 @@ public class MainActivity extends Activity implements ServiceConnection {
         lyrBox.animate().translationY(0).setStartDelay(0).setDuration(320)
                 .setInterpolator(new DecelerateInterpolator(1.6f)).start();
         renderLyrics(true);
+        if (Store.flag(this, "awake", true)) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         startLyrFrames();
     }
 
     void closeLyrics() {
         lyrBox.animate().translationY(root.getHeight()).setStartDelay(0).setDuration(240)
                 .setInterpolator(new AccelerateInterpolator(1.2f))
-                .withEndAction(() -> lyrBox.setVisibility(View.GONE)).start();
+                .withEndAction(() -> {
+                    lyrBox.setVisibility(View.GONE);
+                    getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                }).start();
     }
 
     /** Texto de la letra; la línea que suena va en blanco y negrita. */
@@ -1616,7 +1615,7 @@ public class MainActivity extends Activity implements ServiceConnection {
     /** Estado de cada línea según su distancia a la que suena: brillo, tamaño y desenfoque. */
     void lineTargets(int idx, float[] al, float[] sc, float[] bl) {
         boolean sync = lyr.times != null;
-        boolean blurOk = Build.VERSION.SDK_INT >= 31;
+        boolean blurOk = Build.VERSION.SDK_INT >= 31 && Store.flag(this, "blur", true);
         for (int i = 0; i < lines.length; i++) {
             if (!sync || i == idx) {
                 al[i] = 1f;
@@ -1654,8 +1653,8 @@ public class MainActivity extends Activity implements ServiceConnection {
         java.util.regex.Pattern word = java.util.regex.Pattern.compile("\\S+");
         for (int i = 0; i < n; i++) {
             LyrLine v = new LyrLine(this);
-            v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 28);
-            v.setTypeface(Typeface.DEFAULT_BOLD);
+            v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 28 * lyrScale());
+            v.setTypeface(Fonts.boldFace() != null ? Fonts.boldFace() : Typeface.DEFAULT_BOLD);
             v.setTextColor(C_TXT);
             v.setLineSpacing(dp(1), 1f);
             v.setPadding(dp(24), dp(11), dp(24), dp(11));
@@ -1770,6 +1769,177 @@ public class MainActivity extends Activity implements ServiceConnection {
             v.sp[k].color = (int) ev.evaluate(f, LYR_DIM, LYR_ON);
         }
         v.invalidate();
+    }
+
+    interface Flag { void on(boolean checked); }
+
+    float lyrScale() {
+        int z = Store.num(this, "lyrsz", 1);
+        return z == 0 ? 0.85f : z == 2 ? 1.15f : 1f;
+    }
+
+    View switchRow(String label, String hint, boolean on, final Flag change) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(dp(20), dp(8), dp(20), dp(8));
+        LinearLayout tx = new LinearLayout(this);
+        tx.setOrientation(LinearLayout.VERTICAL);
+        tx.addView(tv(label, 16, 0xFFE8E8EC, false));
+        if (hint != null) tx.addView(tv(hint, 12, C_MUT, false));
+        r.addView(tx, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        final android.widget.Switch sw = new android.widget.Switch(this);
+        sw.setChecked(on);
+        sw.setOnCheckedChangeListener((b, c) -> change.on(c));
+        r.addView(sw);
+        r.setOnClickListener(v -> sw.toggle());
+        press(r);
+        return r;
+    }
+
+    View valueRow(String label, String value, final Runnable click) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(dp(20), dp(12), dp(20), dp(12));
+        LinearLayout tx = new LinearLayout(this);
+        tx.setOrientation(LinearLayout.VERTICAL);
+        tx.addView(tv(label, 16, 0xFFE8E8EC, false));
+        tx.addView(tv(value, 13, C_MUT, false));
+        r.addView(tx, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        r.setOnClickListener(v -> click.run());
+        press(r);
+        return r;
+    }
+
+    View sectionTitle(String s) {
+        TextView t = tv(s, 12, acc, true);
+        t.setPadding(dp(20), dp(14), dp(20), dp(2));
+        return t;
+    }
+
+    /** Ajustes de la app. */
+    void showSettings() {
+        final android.app.Dialog d = new android.app.Dialog(this);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF202124);
+        bg.setCornerRadius(dp(20));
+        bg.setStroke(dp(1), 0x22FFFFFF);
+        panel.setBackground(bg);
+        panel.setPadding(0, dp(8), 0, dp(10));
+        TextView title = tv("Ajustes", 20, C_TXT, true);
+        title.setPadding(dp(20), dp(10), dp(20), dp(4));
+        panel.addView(title);
+
+        panel.addView(sectionTitle("SONIDO"));
+        panel.addView(switchRow("Normalizar volumen", "Que todas las canciones suenen parecido",
+                Normalizer.enabled(this), c -> {
+                    if (svc != null) svc.setNormalize(c);
+                    else Normalizer.setEnabled(this, c);
+                }));
+        panel.addView(switchRow("Pausar al desconectar audífonos", null,
+                Store.flag(this, "hp", true), c -> Store.setFlag(this, "hp", c)));
+        panel.addView(switchRow("Pausar al bajar el volumen a 0", "Y seguir al subirlo",
+                Store.flag(this, "volp", true), c -> Store.setFlag(this, "volp", c)));
+        int left = svc == null ? 0 : svc.sleepLeft();
+        panel.addView(valueRow("Temporizador para dormir",
+                left > 0 ? "Se apaga en " + left + " min" : "Apagado", () -> {
+                    d.dismiss();
+                    sleepDialog();
+                }));
+
+        panel.addView(sectionTitle("LETRA"));
+        panel.addView(switchRow("Desenfoque", "Apágalo si tu teléfono va lento",
+                Store.flag(this, "blur", true), c -> {
+                    Store.setFlag(this, "blur", c);
+                    fullReady = false;
+                }));
+        panel.addView(switchRow("Mantener la pantalla encendida", "Mientras ves la letra",
+                Store.flag(this, "awake", true), c -> {
+                    Store.setFlag(this, "awake", c);
+                    if (lyricsOpen()) {
+                        if (c) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                        else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                    }
+                }));
+        String[] sizes = {"Pequeña", "Normal", "Grande"};
+        panel.addView(valueRow("Tamaño de la letra", sizes[Store.num(this, "lyrsz", 1)], () -> {
+            d.dismiss();
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("Tamaño de la letra")
+                    .setSingleChoiceItems(sizes, Store.num(this, "lyrsz", 1), (dg, w) -> {
+                        Store.setNum(this, "lyrsz", w);
+                        fullReady = false;
+                        dg.dismiss();
+                    }).show();
+        }));
+
+        panel.addView(sectionTitle("APARIENCIA"));
+        panel.addView(valueRow("Fuente", Fonts.name(this), () -> {
+            d.dismiss();
+            fontDialog();
+        }));
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(panel);
+        d.setContentView(sv);
+        if (d.getWindow() != null) {
+            d.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+            d.getWindow().setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.92f), WRAP);
+        }
+        d.show();
+    }
+
+    void sleepDialog() {
+        final int[] mins = {0, 15, 30, 45, 60, 90};
+        String[] names = {"Apagado", "15 minutos", "30 minutos", "45 minutos", "1 hora", "1 hora 30 min"};
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Temporizador para dormir")
+                .setItems(names, (dg, w) -> {
+                    if (svc != null) svc.setSleep(mins[w]);
+                    Toast.makeText(this, mins[w] == 0 ? "Temporizador apagado"
+                            : "La música se pausará en " + names[w], Toast.LENGTH_SHORT).show();
+                }).show();
+    }
+
+    void fontDialog() {
+        boolean has = Fonts.custom() != null;
+        String[] opts = has ? new String[]{"Importar otra fuente", "Volver a la fuente del sistema"}
+                : new String[]{"Importar fuente"};
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Fuente")
+                .setMessage("Funciona con archivos TTF, OTF, TTC y WOFF. (WOFF2 no es compatible con Android.)")
+                .setItems(opts, (dg, w) -> {
+                    if (w == 0) {
+                        Intent it = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                        it.addCategory(Intent.CATEGORY_OPENABLE);
+                        it.setType("*/*");
+                        try {
+                            startActivityForResult(it, REQ_FONT);
+                        } catch (Exception e) {
+                            Toast.makeText(this, "No hay un explorador de archivos disponible", Toast.LENGTH_LONG).show();
+                        }
+                    } else {
+                        Fonts.reset(this);
+                        recreate();
+                    }
+                }).show();
+    }
+
+    void importFont(final Uri uri) {
+        Toast.makeText(this, "Importando fuente…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            final String err = Fonts.importFont(this, uri);
+            h.post(() -> {
+                if (err != null) {
+                    Toast.makeText(this, err, Toast.LENGTH_LONG).show();
+                } else {
+                    Toast.makeText(this, "Fuente aplicada ✓", Toast.LENGTH_SHORT).show();
+                    recreate();
+                }
+            });
+        }).start();
     }
 
     /** Menú de la letra: corregir, editar y ajustar la sincronía. */

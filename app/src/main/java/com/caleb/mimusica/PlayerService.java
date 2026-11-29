@@ -133,7 +133,7 @@ public class PlayerService extends Service
                 if (!d.isSink()) continue;
                 switch (d.getType()) {
                     case 3: case 4: case 7: case 8: case 11: case 22: case 23: case 26: case 27: case 30:
-                        if (isPlaying()) pause();
+                        if (isPlaying() && Store.flag(PlayerService.this, "hp", true)) pause();
                         return;
                     default:
                         break;
@@ -147,7 +147,7 @@ public class PlayerService extends Service
         public void onReceive(Context c, Intent i) {
             // ACTION_HEADSET_PLUG trae state 0 al desconectar el cable; el otro aviso no trae nada
             if (Intent.ACTION_HEADSET_PLUG.equals(i.getAction()) && i.getIntExtra("state", 1) != 0) return;
-            pause(); // se desconectaron los audífonos
+            if (Store.flag(PlayerService.this, "hp", true)) pause(); // se desconectaron los audífonos
         }
     };
 
@@ -470,6 +470,7 @@ public class PlayerService extends Service
         int prev = lastVol;
         lastVol = v;
         if (prev < 0 || v == prev) return;
+        if (!Store.flag(this, "volp", true)) return;
         if (v == 0) {
             if (isPlaying()) {
                 pause(true);
@@ -712,6 +713,31 @@ public class PlayerService extends Service
     }
 
     /* ---------- Sesión multimedia y notificación ---------- */
+
+    private long sleepAt;
+    private final Runnable sleeper = new Runnable() {
+        @Override
+        public void run() {
+            sleepAt = 0;
+            if (isPlaying()) pause();
+        }
+    };
+
+    /** Temporizador para dormir: pausa la música dentro de N minutos (0 = apagado). */
+    void setSleep(int minutes) {
+        h.removeCallbacks(sleeper);
+        if (minutes <= 0) {
+            sleepAt = 0;
+            return;
+        }
+        sleepAt = android.os.SystemClock.uptimeMillis() + minutes * 60000L;
+        h.postDelayed(sleeper, minutes * 60000L);
+    }
+
+    /** Minutos que faltan para que se apague (0 si no hay temporizador). */
+    int sleepLeft() {
+        return sleepAt == 0 ? 0 : (int) Math.max(1, (sleepAt - android.os.SystemClock.uptimeMillis() + 59999) / 60000);
+    }
 
     /** Activa o desactiva la normalización y la aplica ya a la canción que suena. */
     void setNormalize(boolean on) {

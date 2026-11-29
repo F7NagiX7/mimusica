@@ -23,6 +23,16 @@ final class Store {
         return c.getSharedPreferences("mimusica", Context.MODE_PRIVATE);
     }
 
+    /* ---------- Ajustes ---------- */
+
+    static boolean flag(Context c, String key, boolean def) { return prefs(c).getBoolean("s:" + key, def); }
+
+    static void setFlag(Context c, String key, boolean v) { prefs(c).edit().putBoolean("s:" + key, v).apply(); }
+
+    static int num(Context c, String key, int def) { return prefs(c).getInt("s:" + key, def); }
+
+    static void setNum(Context c, String key, int v) { prefs(c).edit().putInt("s:" + key, v).apply(); }
+
     /* ---------- Favoritas ---------- */
 
     static Set<String> favs(Context c) {
