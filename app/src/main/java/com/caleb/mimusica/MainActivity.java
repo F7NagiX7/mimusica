@@ -230,13 +230,23 @@ public class MainActivity extends Activity implements ServiceConnection {
         return g;
     }
 
+    /** Curvas de movimiento suaves: arrancan rápido y frenan despacio (como las apps de Google y Apple). */
+    static final android.view.animation.Interpolator EASE_OUT = new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f);
+    static final android.view.animation.Interpolator EASE_IN = new android.view.animation.PathInterpolator(0.3f, 0f, 0.8f, 0.15f);
+
     /** Aparece con un fundido y un leve deslizamiento hacia arriba. */
     void fadeIn(View v, long delay) {
         v.animate().cancel();
         v.setAlpha(0f);
-        v.setTranslationY(dp(12));
-        v.animate().alpha(1f).translationY(0f).setStartDelay(delay).setDuration(260)
-                .setInterpolator(new DecelerateInterpolator()).start();
+        v.setTranslationY(dp(18));
+        v.animate().alpha(1f).translationY(0f).setStartDelay(delay).setDuration(360)
+                .setInterpolator(EASE_OUT).start();
+    }
+
+    /** Pone a un diálogo la animación de entrada y salida (aparece con zoom suave). */
+    android.app.Dialog soft(android.app.Dialog d) {
+        if (d.getWindow() != null) d.getWindow().setWindowAnimations(R.style.DialogAnim);
+        return d;
     }
 
     /** Un pulso corto para confirmar un toque (play, corazón, aleatorio, repetir). */
@@ -413,6 +423,8 @@ public class MainActivity extends Activity implements ServiceConnection {
                 TextView du = tv("", 12, C_MUT, false);
                 r.addView(du);
                 r.setTag(new View[]{iv, a, b, du});
+                press(r);
+                if (i < 14) fadeIn(r, 30L * i);
                 v = r;
             }
             View[] w = (View[]) v.getTag();
@@ -460,6 +472,8 @@ public class MainActivity extends Activity implements ServiceConnection {
                 c.addView(a, ap);
                 c.addView(b, new LinearLayout.LayoutParams(MATCH, WRAP));
                 c.setTag(new View[]{iv, a, b});
+                press(c);
+                if (i < 14) fadeIn(c, 30L * i);
                 v = c;
             }
             View[] w = (View[]) v.getTag();
@@ -514,6 +528,13 @@ public class MainActivity extends Activity implements ServiceConnection {
         root.addView(lyrBox, new FrameLayout.LayoutParams(MATCH, MATCH));
 
         setContentView(root);
+        if (saved == null) {                       // al abrir la app: aparece con un fundido y un zoom suave
+            root.setAlpha(0f);
+            root.setScaleX(1.045f);
+            root.setScaleY(1.045f);
+            root.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(60).setDuration(520)
+                    .setInterpolator(EASE_OUT).start();
+        }
         showPage(0);
         showTab(0);
 
@@ -1257,7 +1278,7 @@ public class MainActivity extends Activity implements ServiceConnection {
     }
 
     void showTrackMenu(final Track t) {
-        final android.app.Dialog d = new android.app.Dialog(this);
+        final android.app.Dialog d = soft(new android.app.Dialog(this));
         d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -1504,19 +1525,21 @@ public class MainActivity extends Activity implements ServiceConnection {
         if (lyr == null) return;
         fullReady = false;
         lyrBox.setVisibility(View.VISIBLE);
-        lyrBox.setTranslationY(root.getHeight());
+        lyrBox.setTranslationY(root.getHeight() * 0.35f);
+        lyrBox.setAlpha(0f);
         lyrBox.animate().cancel();
-        lyrBox.animate().translationY(0).setStartDelay(0).setDuration(320)
-                .setInterpolator(new DecelerateInterpolator(1.6f)).start();
+        lyrBox.animate().translationY(0).alpha(1f).setStartDelay(0).setDuration(420)
+                .setInterpolator(EASE_OUT).start();
         renderLyrics(true);
         if (Store.flag(this, "awake", true)) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         startLyrFrames();
     }
 
     void closeLyrics() {
-        lyrBox.animate().translationY(root.getHeight()).setStartDelay(0).setDuration(240)
-                .setInterpolator(new AccelerateInterpolator(1.2f))
+        lyrBox.animate().translationY(root.getHeight() * 0.35f).alpha(0f).setStartDelay(0).setDuration(280)
+                .setInterpolator(EASE_IN)
                 .withEndAction(() -> {
+                    lyrBox.setAlpha(1f);
                     lyrBox.setVisibility(View.GONE);
                     getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                 }).start();
@@ -1876,6 +1899,7 @@ public class MainActivity extends Activity implements ServiceConnection {
     /** Ajustes de la app, en pantalla completa y por categorías. */
     void showSettings() {
         final android.app.Dialog d = new android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar);
+        if (d.getWindow() != null) d.getWindow().setWindowAnimations(R.style.PageAnim);
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setBackgroundColor(0xFF0E0F12);
@@ -2051,7 +2075,7 @@ public class MainActivity extends Activity implements ServiceConnection {
 
     /** Lista de fuentes: la predeterminada siempre primera; luego las que importaste; al final, importar otra. */
     void fontDialog() {
-        final android.app.Dialog d = new android.app.Dialog(this);
+        final android.app.Dialog d = soft(new android.app.Dialog(this));
         d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         d.setOnCancelListener(dg -> reopenSettings());
         LinearLayout panel = new LinearLayout(this);
@@ -2147,7 +2171,7 @@ public class MainActivity extends Activity implements ServiceConnection {
 
     /** Menú de la letra: corregir, editar y ajustar la sincronía. */
     void showLyricsMenu() {
-        final android.app.Dialog d = new android.app.Dialog(this);
+        final android.app.Dialog d = soft(new android.app.Dialog(this));
         d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -2279,7 +2303,10 @@ public class MainActivity extends Activity implements ServiceConnection {
         pageHome.setVisibility(p == 0 ? View.VISIBLE : View.GONE);
         pageSearch.setVisibility(p == 1 ? View.VISIBLE : View.GONE);
         pageLib.setVisibility(p == 2 ? View.VISIBLE : View.GONE);
-        if (p != old) fadeIn(p == 0 ? pageHome : (p == 1 ? pageSearch : pageLib), 0);
+        if (p != old) {
+            fadeIn(p == 0 ? pageHome : (p == 1 ? pageSearch : pageLib), 0);
+            pop(navIcon[p]);
+        }
         for (int i = 0; i < 3; i++) {
             int col = i == p ? C_TXT : C_MUT;
             navIcon[i].setColorFilter(col);
@@ -2324,16 +2351,20 @@ public class MainActivity extends Activity implements ServiceConnection {
         if (svc == null || svc.current() == null) return;
         player.animate().cancel();
         player.setVisibility(View.VISIBLE);
-        player.setTranslationY(root.getHeight());
-        player.animate().translationY(0).setStartDelay(0).setDuration(320)
-                .setInterpolator(new DecelerateInterpolator(1.6f)).start();
+        player.setTranslationY(root.getHeight() * 0.35f);
+        player.setAlpha(0f);
+        player.animate().translationY(0).alpha(1f).setStartDelay(0).setDuration(420)
+                .setInterpolator(EASE_OUT).start();
         refresh();
     }
 
     void closePlayer() {
-        player.animate().translationY(root.getHeight()).setStartDelay(0).setDuration(240)
-                .setInterpolator(new AccelerateInterpolator(1.2f))
-                .withEndAction(() -> player.setVisibility(View.GONE)).start();
+        player.animate().translationY(root.getHeight() * 0.35f).alpha(0f).setStartDelay(0).setDuration(280)
+                .setInterpolator(EASE_IN)
+                .withEndAction(() -> {
+                    player.setVisibility(View.GONE);
+                    player.setAlpha(1f);
+                }).start();
     }
 
     @Override
