@@ -33,6 +33,15 @@ final class Store {
 
     static void setNum(Context c, String key, int v) { prefs(c).edit().putInt("s:" + key, v).apply(); }
 
+    /** Borra todos los ajustes (los que empiezan con "s:") y la fuente elegida. */
+    static void resetSettings(Context c) {
+        SharedPreferences.Editor e = prefs(c).edit();
+        for (String k : new ArrayList<>(prefs(c).getAll().keySet())) {
+            if (k.startsWith("s:") || k.equals("fontfile") || k.equals("norm")) e.remove(k);
+        }
+        e.apply();
+    }
+
     /* ---------- Favoritas ---------- */
 
     static Set<String> favs(Context c) {

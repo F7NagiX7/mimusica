@@ -271,6 +271,7 @@ public class MainActivity extends Activity implements ServiceConnection {
 
     /** base = color más vivo de la portada (0 si no hay). Cambia degradado y acento. */
     void applyTheme(int base) {
+        if (!Store.flag(this, "tintart", true)) base = 0;
         int nt = DEF_TINT, na = C_ACC;
         if (base != 0) {
             float[] hsv = new float[3];
@@ -1756,6 +1757,11 @@ public class MainActivity extends Activity implements ServiceConnection {
         if (lyr == null || lyr.times == null || svc == null) return;
         int i = fullIdx;
         if (i < 0 || i >= lines.length) return;
+        if (!Store.flag(this, "karaoke", true)) {
+            for (LineSpan sp : lines[i].sp) sp.color = LYR_ON;
+            lines[i].invalidate();
+            return;
+        }
         long t0 = lyr.times[i];
         long span = i + 1 < lyr.times.length ? lyr.times[i + 1] - t0 : 4000;
         float dur = Math.max(600f, Math.min(span * 0.85f, 7000f));
@@ -1812,81 +1818,218 @@ public class MainActivity extends Activity implements ServiceConnection {
 
     View sectionTitle(String s) {
         TextView t = tv(s, 12, acc, true);
-        t.setPadding(dp(20), dp(14), dp(20), dp(2));
+        t.setPadding(dp(32), dp(20), dp(20), dp(8));
         return t;
     }
 
-    /** Ajustes de la app. */
-    void showSettings() {
-        final android.app.Dialog d = new android.app.Dialog(this);
-        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
-        LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFF202124);
-        bg.setCornerRadius(dp(20));
-        bg.setStroke(dp(1), 0x22FFFFFF);
-        panel.setBackground(bg);
-        panel.setPadding(0, dp(8), 0, dp(10));
-        TextView title = tv("Ajustes", 20, C_TXT, true);
-        title.setPadding(dp(20), dp(10), dp(20), dp(4));
-        panel.addView(title);
+    /** Tarjeta con esquinas redondas que agrupa los ajustes de una categoría. */
+    LinearLayout settingsCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0xFF1F2024);
+        g.setCornerRadius(dp(18));
+        g.setStroke(dp(1), 0x14FFFFFF);
+        card.setBackground(g);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        lp.leftMargin = dp(16);
+        lp.rightMargin = dp(16);
+        card.setLayoutParams(lp);
+        return card;
+    }
 
-        panel.addView(sectionTitle("SONIDO"));
-        panel.addView(switchRow("Normalizar volumen", "Que todas las canciones suenen parecido",
-                Normalizer.enabled(this), c -> {
-                    if (svc != null) svc.setNormalize(c);
-                    else Normalizer.setEnabled(this, c);
-                }));
-        panel.addView(switchRow("Pausar al desconectar audífonos", null,
-                Store.flag(this, "hp", true), c -> Store.setFlag(this, "hp", c)));
-        panel.addView(switchRow("Pausar al bajar el volumen a 0", "Y seguir al subirlo",
-                Store.flag(this, "volp", true), c -> Store.setFlag(this, "volp", c)));
+    View thinLine() {
+        View v = new View(this);
+        v.setBackgroundColor(0x12FFFFFF);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, dp(1));
+        lp.leftMargin = dp(20);
+        v.setLayoutParams(lp);
+        return v;
+    }
+
+    /** Añade filas a una tarjeta, con una línea fina entre ellas. */
+    void fill(LinearLayout card, View... rows) {
+        for (int i = 0; i < rows.length; i++) {
+            if (i > 0) card.addView(thinLine());
+            card.addView(rows[i]);
+        }
+    }
+
+    void reopenSettings() {
+        h.post(this::showSettings);
+    }
+
+    void choice(String title, String[] names, int cur, final Flag2 pick) {
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(title)
+                .setSingleChoiceItems(names, cur, (dg, w) -> {
+                    pick.on(w);
+                    dg.dismiss();
+                    reopenSettings();
+                })
+                .setOnCancelListener(dg -> reopenSettings())
+                .show();
+    }
+
+    interface Flag2 { void on(int which); }
+
+    /** Ajustes de la app, en pantalla completa y por categorías. */
+    void showSettings() {
+        final android.app.Dialog d = new android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackgroundColor(0xFF0E0F12);
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(8), dp(34), dp(16), dp(6));
+        ImageButton back = ib(R.drawable.ic_down, C_TXT);
+        back.setRotation(90f);
+        back.setOnClickListener(v -> d.dismiss());
+        bar.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        TextView title = tv("Ajustes", 24, C_TXT, true);
+        title.setPadding(dp(8), 0, 0, 0);
+        bar.addView(title);
+        page.addView(bar);
+
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(0, dp(4), 0, dp(40));
+
+        // ---- Sonido
+        list.addView(sectionTitle("SONIDO"));
+        LinearLayout c1 = settingsCard();
         int left = svc == null ? 0 : svc.sleepLeft();
-        panel.addView(valueRow("Temporizador para dormir",
-                left > 0 ? "Se apaga en " + left + " min" : "Apagado", () -> {
+        fill(c1,
+                switchRow("Normalizar volumen", "Que todas las canciones suenen parecido",
+                        Normalizer.enabled(this), c -> {
+                            if (svc != null) svc.setNormalize(c);
+                            else Normalizer.setEnabled(this, c);
+                        }),
+                valueRow("Temporizador para dormir", left > 0 ? "Se apaga en " + left + " min" : "Apagado", () -> {
                     d.dismiss();
                     sleepDialog();
                 }));
+        list.addView(c1);
 
-        panel.addView(sectionTitle("LETRA"));
-        panel.addView(switchRow("Desenfoque", "Apágalo si tu teléfono va lento",
-                Store.flag(this, "blur", true), c -> {
-                    Store.setFlag(this, "blur", c);
-                    fullReady = false;
-                }));
-        panel.addView(switchRow("Mantener la pantalla encendida", "Mientras ves la letra",
-                Store.flag(this, "awake", true), c -> {
-                    Store.setFlag(this, "awake", c);
-                    if (lyricsOpen()) {
-                        if (c) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                        else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                    }
-                }));
-        String[] sizes = {"Pequeña", "Normal", "Grande"};
-        panel.addView(valueRow("Tamaño de la letra", sizes[Store.num(this, "lyrsz", 1)], () -> {
-            d.dismiss();
-            new android.app.AlertDialog.Builder(this)
-                    .setTitle("Tamaño de la letra")
-                    .setSingleChoiceItems(sizes, Store.num(this, "lyrsz", 1), (dg, w) -> {
+        // ---- Reproducción
+        list.addView(sectionTitle("REPRODUCCIÓN"));
+        LinearLayout c2 = settingsCard();
+        fill(c2,
+                switchRow("Pausar al desconectar audífonos", "También con Bluetooth",
+                        Store.flag(this, "hp", true), c -> Store.setFlag(this, "hp", c)),
+                switchRow("Pausar al bajar el volumen a 0", "Y seguir al volver a subirlo",
+                        Store.flag(this, "volp", true), c -> Store.setFlag(this, "volp", c)));
+        list.addView(c2);
+
+        // ---- Letra
+        list.addView(sectionTitle("LETRA"));
+        LinearLayout c3 = settingsCard();
+        final String[] sizes = {"Pequeña", "Normal", "Grande"};
+        fill(c3,
+                switchRow("Iluminar palabra por palabra", "Si lo apagas, la línea que suena se ve completa",
+                        Store.flag(this, "karaoke", true), c -> Store.setFlag(this, "karaoke", c)),
+                switchRow("Desenfoque", "Apágalo si tu teléfono va lento",
+                        Store.flag(this, "blur", true), c -> {
+                            Store.setFlag(this, "blur", c);
+                            fullReady = false;
+                        }),
+                switchRow("Mantener la pantalla encendida", "Mientras ves la letra",
+                        Store.flag(this, "awake", true), c -> {
+                            Store.setFlag(this, "awake", c);
+                            if (lyricsOpen()) {
+                                if (c) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                                else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                            }
+                        }),
+                valueRow("Tamaño de la letra", sizes[Store.num(this, "lyrsz", 1)], () -> {
+                    d.dismiss();
+                    choice("Tamaño de la letra", sizes, Store.num(this, "lyrsz", 1), w -> {
                         Store.setNum(this, "lyrsz", w);
                         fullReady = false;
-                        dg.dismiss();
-                    }).show();
-        }));
+                    });
+                }));
+        list.addView(c3);
 
-        panel.addView(sectionTitle("APARIENCIA"));
-        panel.addView(valueRow("Fuente", Fonts.name(this), () -> {
-            d.dismiss();
-            fontDialog();
-        }));
+        // ---- Biblioteca
+        list.addView(sectionTitle("BIBLIOTECA"));
+        LinearLayout c4 = settingsCard();
+        final int[] mins = {0, 10, 20, 30, 60};
+        final String[] minNames = {"Mostrar todos", "Menos de 10 s", "Menos de 20 s", "Menos de 30 s", "Menos de 1 minuto"};
+        int mi = 2;
+        for (int i = 0; i < mins.length; i++) if (mins[i] == Store.num(this, "mindur", 20)) mi = i;
+        final int fmi = mi;
+        fill(c4,
+                valueRow("Carpetas de música", "Elige qué carpetas cuentan", () -> {
+                    d.dismiss();
+                    pickFolders();
+                }),
+                valueRow("Ocultar audios cortos", fmi == 0 ? "Mostrar todos" : "Ocultar " + minNames[fmi].toLowerCase(), () -> {
+                    d.dismiss();
+                    choice("Ocultar audios cortos", minNames, fmi, w -> {
+                        Store.setNum(this, "mindur", mins[w]);
+                        load();
+                    });
+                }),
+                valueRow("Actualizar biblioteca", "Buscar canciones nuevas", () -> {
+                    d.dismiss();
+                    ask();
+                }));
+        list.addView(c4);
+
+        // ---- Apariencia
+        list.addView(sectionTitle("APARIENCIA"));
+        LinearLayout c5 = settingsCard();
+        fill(c5,
+                valueRow("Fuente", Fonts.name(this), () -> {
+                    d.dismiss();
+                    fontDialog();
+                }),
+                switchRow("Color según la portada", "El fondo y el acento cambian con cada canción",
+                        Store.flag(this, "tintart", true), c -> {
+                            Store.setFlag(this, "tintart", c);
+                            themeFor = -1;
+                            Track cur = svc == null ? null : svc.current();
+                            if (!c) applyTheme(0);
+                            else if (cur != null) Art.color(this, cur, col -> applyTheme(col));
+                        }));
+        list.addView(c5);
+
+        // ---- General
+        list.addView(sectionTitle("GENERAL"));
+        LinearLayout c6 = settingsCard();
+        String ver = "1.0";
+        try {
+            ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception ignored) {
+        }
+        fill(c6,
+                valueRow("Restablecer ajustes", "Vuelve todo a como venía (no borra tus canciones ni letras)", () -> {
+                    d.dismiss();
+                    new android.app.AlertDialog.Builder(this)
+                            .setTitle("¿Restablecer los ajustes?")
+                            .setPositiveButton("Restablecer", (dg, w) -> {
+                                Store.resetSettings(this);
+                                Normalizer.setEnabled(this, true);
+                                Fonts.reset(this);
+                                recreate();
+                            })
+                            .setNegativeButton("Cancelar", (dg, w) -> reopenSettings())
+                            .setOnCancelListener(dg -> reopenSettings())
+                            .show();
+                }),
+                valueRow("Mi Música", "Versión " + ver + " · reproductor sin internet", () -> { }));
+        list.addView(c6);
 
         ScrollView sv = new ScrollView(this);
-        sv.addView(panel);
-        d.setContentView(sv);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.addView(list);
+        page.addView(sv, new LinearLayout.LayoutParams(MATCH, 0, 1f));
+        d.setContentView(page);
         if (d.getWindow() != null) {
-            d.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
-            d.getWindow().setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.92f), WRAP);
+            d.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF0E0F12));
+            d.getWindow().setLayout(MATCH, MATCH);
+            d.getWindow().setStatusBarColor(0xFF0E0F12);
         }
         d.show();
     }
@@ -1900,13 +2043,17 @@ public class MainActivity extends Activity implements ServiceConnection {
                     if (svc != null) svc.setSleep(mins[w]);
                     Toast.makeText(this, mins[w] == 0 ? "Temporizador apagado"
                             : "La música se pausará en " + names[w], Toast.LENGTH_SHORT).show();
-                }).show();
+                    reopenSettings();
+                })
+                .setOnCancelListener(dg -> reopenSettings())
+                .show();
     }
 
     /** Lista de fuentes: la predeterminada siempre primera; luego las que importaste; al final, importar otra. */
     void fontDialog() {
         final android.app.Dialog d = new android.app.Dialog(this);
         d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        d.setOnCancelListener(dg -> reopenSettings());
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable();
@@ -2616,7 +2763,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             ArrayList<Track> r = new ArrayList<>();
             String sel = "(" + MediaStore.Audio.Media.IS_MUSIC + "!=0 OR "
                     + MediaStore.Audio.Media.MIME_TYPE + " LIKE 'audio/mpeg') AND "
-                    + MediaStore.Audio.Media.DURATION + ">=20000";
+                    + MediaStore.Audio.Media.DURATION + ">=" + (Store.num(this, "mindur", 20) * 1000);
             try (Cursor c = getContentResolver().query(
                     MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                     new String[]{MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE,
