@@ -3,6 +3,7 @@ package com.caleb.mimusica;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.net.Uri;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -136,21 +137,99 @@ final class Covers {
     }
 
     /** Fotos posibles de un artista (Deezer). */
+    static String plain(String s) {
+        return java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
+    }
+
     static ArrayList<Cand> artistCandidates(String name) {
         ArrayList<Cand> out = new ArrayList<>();
         HashSet<String> seen = new HashSet<>();
-        try {
-            String r = json("https://api.deezer.com/search/artist?limit=10&q=" + enc(name));
-            if (r != null) {
-                JSONArray d = new JSONObject(r).optJSONArray("data");
+        String[] variants = plain(name).equals(name) ? new String[]{name} : new String[]{name, plain(name)};
+        for (String q : variants) {
+            try {
+                String r = json("https://api.deezer.com/search/artist?limit=10&q=" + enc(q));
+                if (r != null) {
+                    JSONArray d = new JSONObject(r).optJSONArray("data");
+                    for (int i = 0; d != null && i < d.length(); i++) {
+                        JSONObject o = d.getJSONObject(i);
+                        add(out, seen, o.optString("picture_medium"), o.optString("picture_xl"), o.optString("name") + " · Deezer");
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        // TheAudioDB: tiene muchos artistas que Deezer no
+        for (String q : variants) {
+            try {
+                String r = json("https://www.theaudiodb.com/api/v1/json/2/search.php?s=" + enc(q));
+                if (r == null) continue;
+                JSONArray d = new JSONObject(r).optJSONArray("artists");
                 for (int i = 0; d != null && i < d.length(); i++) {
                     JSONObject o = d.getJSONObject(i);
-                    add(out, seen, o.optString("picture_medium"), o.optString("picture_xl"), o.optString("name"));
+                    String nm = o.optString("strArtist");
+                    for (String key : new String[]{"strArtistThumb", "strArtistFanart", "strArtistFanart2", "strArtistLogo"}) {
+                        String u = o.optString(key);
+                        if (u.startsWith("http")) add(out, seen, u + "/preview", u, nm + " · TheAudioDB");
+                    }
                 }
+            } catch (Exception ignored) {
             }
-        } catch (Exception ignored) {
+        }
+        // Wikipedia (español e inglés): foto principal de la página del artista
+        for (String lang : new String[]{"es", "en"}) {
+            try {
+                String r = json("https://" + lang + ".wikipedia.org/w/api.php?action=query&format=json&generator=search&gsrlimit=5"
+                        + "&prop=pageimages&piprop=thumbnail&pithumbsize=900&gsrsearch=" + enc(name + " banda OR cantante OR músico OR band"));
+                if (r == null) continue;
+                JSONObject q = new JSONObject(r).optJSONObject("query");
+                JSONObject pages = q == null ? null : q.optJSONObject("pages");
+                if (pages == null) continue;
+                java.util.Iterator<String> it = pages.keys();
+                while (it.hasNext()) {
+                    JSONObject p = pages.getJSONObject(it.next());
+                    JSONObject th = p.optJSONObject("thumbnail");
+                    if (th == null) continue;
+                    String u = th.optString("source");
+                    add(out, seen, u, u, p.optString("title") + " · Wikipedia");
+                }
+            } catch (Exception ignored) {
+            }
         }
         return out;
+    }
+
+    /** Guarda una imagen elegida de la galería del teléfono (máx. 1000 px). null si salió bien. */
+    static String saveUri(Context c, Uri uri, File dst) {
+        try {
+            byte[] b;
+            try (InputStream in = c.getContentResolver().openInputStream(uri)) {
+                if (in == null) return "No pude abrir esa imagen.";
+                ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    bo.write(buf, 0, n);
+                    if (bo.size() > 40 * 1024 * 1024) return "Esa imagen es demasiado grande.";
+                }
+                b = bo.toByteArray();
+            }
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(b, 0, b.length, o);
+            if (o.outWidth <= 0) return "Ese archivo no es una imagen.";
+            int s = 1;
+            while (o.outWidth / (s * 2) >= 1000 && o.outHeight / (s * 2) >= 1000) s *= 2;
+            o.inSampleSize = s;
+            o.inJustDecodeBounds = false;
+            Bitmap bm = BitmapFactory.decodeByteArray(b, 0, b.length, o);
+            if (bm == null) return "Ese archivo no es una imagen.";
+            try (FileOutputStream fo = new FileOutputStream(dst)) {
+                bm.compress(Bitmap.CompressFormat.JPEG, 92, fo);
+            }
+            return null;
+        } catch (Exception e) {
+            return "No se pudo guardar la imagen.";
+        }
     }
 
     /** Baja una miniatura para mostrarla en la lista de opciones. */

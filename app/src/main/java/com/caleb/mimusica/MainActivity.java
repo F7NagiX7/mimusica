@@ -128,6 +128,7 @@ public class MainActivity extends Activity implements ServiceConnection {
     TagWriter.Edits pendEd;
     static final int REQ_DELETE = 78;
     static final int REQ_FONT = 79;
+    static final int REQ_IMG = 80;
     Track delT;
     LinearLayout lyrLines;
     TextView lyrSub;
@@ -1228,7 +1229,22 @@ public class MainActivity extends Activity implements ServiceConnection {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
-        if (req == REQ_FONT) {
+        if (req == REQ_IMG) {
+            if (res == RESULT_OK && data != null && data.getData() != null && imgDest != null) {
+                final Uri u = data.getData();
+                final java.io.File dst = imgDest;
+                new Thread(() -> {
+                    final String err = Covers.saveUri(this, u, dst);
+                    h.post(() -> {
+                        if (err != null) Toast.makeText(this, err, Toast.LENGTH_LONG).show();
+                        else {
+                            Toast.makeText(this, "Imagen cambiada ✓", Toast.LENGTH_SHORT).show();
+                            artChanged();
+                        }
+                    });
+                }).start();
+            }
+        } else if (req == REQ_FONT) {
             if (res == RESULT_OK && data != null && data.getData() != null) importFont(data.getData());
         } else if (req == REQ_WRITE) {
             if (res == RESULT_OK) {
@@ -2185,7 +2201,7 @@ public class MainActivity extends Activity implements ServiceConnection {
     final java.util.concurrent.ExecutorService thumbEx = java.util.concurrent.Executors.newFixedThreadPool(3);
 
     /** Cuadrícula de opciones con miniaturas; al tocar una se llama a cb. */
-    void showPicker(String title, ArrayList<Covers.Cand> cs, boolean circle, final Runnable restore, final PickCb cb) {
+    void showPicker(String title, ArrayList<Covers.Cand> cs, boolean circle, final Runnable restore, final Runnable gallery, final PickCb cb) {
         final android.app.Dialog d = soft(new android.app.Dialog(this));
         d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         LinearLayout panel = new LinearLayout(this);
@@ -2199,7 +2215,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         TextView tt = tv(title, 19, C_TXT, true);
         tt.setPadding(dp(8), 0, dp(8), dp(2));
         panel.addView(tt);
-        TextView sub = tv("Toca la que quieras usar", 12, C_MUT, false);
+        TextView sub = tv(cs.isEmpty() ? "No encontré nada en internet. Puedes elegir una imagen de tu galería." : "Toca la que quieras usar, o elige una de tu galería", 12, C_MUT, false);
         sub.setPadding(dp(8), 0, dp(8), dp(8));
         panel.addView(sub);
         int cell = (int) ((getResources().getDisplayMetrics().widthPixels * 0.92f - dp(24)) / 3) - dp(8);
@@ -2246,6 +2262,14 @@ public class MainActivity extends Activity implements ServiceConnection {
         ScrollView sv = new ScrollView(this);
         sv.addView(grid);
         panel.addView(sv, new LinearLayout.LayoutParams(MATCH, 0, 1f));
+        TextView gl = pill("Elegir de mi galería", v -> {
+            d.dismiss();
+            gallery.run();
+        });
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(WRAP, dp(38));
+        glp.topMargin = dp(8);
+        glp.gravity = Gravity.CENTER_HORIZONTAL;
+        panel.addView(gl, glp);
         if (restore != null) {
             TextView rs = pill("Volver a la original", v -> {
                 d.dismiss();
@@ -2289,15 +2313,11 @@ public class MainActivity extends Activity implements ServiceConnection {
         new Thread(() -> {
             final ArrayList<Covers.Cand> cs = Covers.coverCandidates(Online.cleanTitle(t.title), Online.cleanArtist(t.artist), t.album);
             h.post(() -> {
-                if (cs.isEmpty()) {
-                    Toast.makeText(this, "No encontré carátulas. ¿Hay internet? También puedes corregir el título o el artista.", Toast.LENGTH_LONG).show();
-                    return;
-                }
                 final java.io.File f = Art.coverFile(this, t);
                 showPicker("Elige la carátula", cs, false, f.exists() ? () -> {
                     f.delete();
                     artChanged();
-                } : null, c -> saveImage(c, f, "Carátula cambiada ✓"));
+                } : null, () -> pickImage(f), c -> saveImage(c, f, "Carátula cambiada ✓"));
             });
         }).start();
     }
@@ -2309,17 +2329,28 @@ public class MainActivity extends Activity implements ServiceConnection {
         new Thread(() -> {
             final ArrayList<Covers.Cand> cs = Covers.artistCandidates(Online.cleanArtist(name));
             h.post(() -> {
-                if (cs.isEmpty()) {
-                    Toast.makeText(this, "No encontré fotos de ese artista. ¿Hay internet?", Toast.LENGTH_LONG).show();
-                    return;
-                }
                 final java.io.File f = Art.artistFile(this, name);
                 showPicker("Foto de " + name, cs, true, f.exists() ? () -> {
                     f.delete();
                     artChanged();
-                } : null, c -> saveImage(c, f, "Foto cambiada ✓"));
+                } : null, () -> pickImage(f), c -> saveImage(c, f, "Foto cambiada ✓"));
             });
         }).start();
+    }
+
+    java.io.File imgDest;
+
+    /** Abre la galería para elegir una imagen propia. */
+    void pickImage(java.io.File dst) {
+        imgDest = dst;
+        Intent it = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        it.addCategory(Intent.CATEGORY_OPENABLE);
+        it.setType("image/*");
+        try {
+            startActivityForResult(it, REQ_IMG);
+        } catch (Exception e) {
+            Toast.makeText(this, "No hay un explorador de archivos disponible", Toast.LENGTH_LONG).show();
+        }
     }
 
     void saveImage(final Covers.Cand c, final java.io.File dst, final String ok) {
