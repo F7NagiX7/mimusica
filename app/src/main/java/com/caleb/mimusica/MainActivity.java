@@ -2251,7 +2251,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             press(it);
             row.addView(it, new LinearLayout.LayoutParams(0, WRAP, 1f));
             thumbEx.execute(() -> {
-                final Bitmap b = Covers.thumb(c.thumb);
+                final Bitmap b = c.thumb.startsWith("local:") ? localArt(c.thumb, 300) : Covers.thumb(c.thumb);
                 if (b != null) h.post(() -> iv.setImageBitmap(b));
             });
         }
@@ -2327,8 +2327,21 @@ public class MainActivity extends Activity implements ServiceConnection {
         final String name = artSrc;
         Toast.makeText(this, "Buscando fotos de " + name + "…", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
-            final ArrayList<Covers.Cand> cs = Covers.artistCandidates(Online.cleanArtist(name));
+            final ArrayList<Covers.Cand> net = Covers.artistCandidates(Online.cleanArtist(name));
             h.post(() -> {
+                // primero las carátulas de sus propias canciones (sin internet), luego las de internet
+                final ArrayList<Covers.Cand> cs = new ArrayList<>();
+                java.util.HashSet<Long> seenAl = new java.util.HashSet<>();
+                for (Track tr : artTracks) {
+                    long k = tr.albumId > 0 ? tr.albumId : -tr.id;
+                    if (!seenAl.add(k) || cs.size() >= 12) continue;
+                    Covers.Cand lc = new Covers.Cand();
+                    lc.thumb = "local:" + tr.id;
+                    lc.full = lc.thumb;
+                    lc.label = (tr.album == null || tr.album.isEmpty() ? tr.title : tr.album) + " · tu canción";
+                    cs.add(lc);
+                }
+                cs.addAll(net);
                 final java.io.File f = Art.artistFile(this, name);
                 showPicker("Foto de " + name, cs, true, f.exists() ? () -> {
                     f.delete();
@@ -2336,6 +2349,29 @@ public class MainActivity extends Activity implements ServiceConnection {
                 } : null, () -> pickImage(f), c -> saveImage(c, f, "Foto cambiada ✓"));
             });
         }).start();
+    }
+
+    /** Carátula de una de las canciones de la biblioteca (para usarla como foto del artista). */
+    Bitmap localArt(String ref, int px) {
+        try {
+            long id = Long.parseLong(ref.substring(6));
+            for (Track t : all) {
+                if (t.id == id) return Art.decodeSync(this, t, px);
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    String saveLocal(String ref, java.io.File dst) {
+        Bitmap b = localArt(ref, 1000);
+        if (b == null) return "No pude leer esa carátula.";
+        try (java.io.FileOutputStream fo = new java.io.FileOutputStream(dst)) {
+            b.compress(Bitmap.CompressFormat.JPEG, 92, fo);
+            return null;
+        } catch (Exception e) {
+            return "No se pudo guardar la imagen.";
+        }
     }
 
     java.io.File imgDest;
@@ -2356,7 +2392,7 @@ public class MainActivity extends Activity implements ServiceConnection {
     void saveImage(final Covers.Cand c, final java.io.File dst, final String ok) {
         Toast.makeText(this, "Guardando…", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
-            final String err = Covers.save(c.full, dst);
+            final String err = c.full.startsWith("local:") ? saveLocal(c.full, dst) : Covers.save(c.full, dst);
             h.post(() -> {
                 if (err != null) {
                     Toast.makeText(this, err, Toast.LENGTH_LONG).show();
