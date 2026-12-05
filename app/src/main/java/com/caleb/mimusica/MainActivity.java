@@ -368,20 +368,23 @@ public class MainActivity extends Activity implements ServiceConnection {
         }
         try {
             Bitmap m = Bitmap.createScaledBitmap(b, 40, 40, true);
-            Bitmap t = Bitmap.createScaledBitmap(m, 9, 9, true);
+            Bitmap t = Bitmap.createBitmap(9, 9, Bitmap.Config.ARGB_8888);
+            android.graphics.Paint sp = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+            android.graphics.ColorMatrix cm = new android.graphics.ColorMatrix();
+            cm.setSaturation(1.5f);
+            sp.setColorFilter(new android.graphics.ColorMatrixColorFilter(cm));
+            new android.graphics.Canvas(t).drawBitmap(m, new android.graphics.Rect(0, 0, 40, 40), new android.graphics.Rect(0, 0, 9, 9), sp);
             android.graphics.drawable.BitmapDrawable bd = new android.graphics.drawable.BitmapDrawable(getResources(), t);
             bd.setFilterBitmap(true);
             bd.setGravity(Gravity.FILL);
-            android.graphics.drawable.Drawable dim = new android.graphics.drawable.ColorDrawable(0x4D000000);
+            android.graphics.drawable.Drawable dim = new android.graphics.drawable.ColorDrawable(0x1A000000);
             player.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{bd, dim}));
         } catch (Throwable e) {
             player.setBackground(playerBg);
         }
     }
 
-    int pale() {
-        return (Integer) new ArgbEvaluator().evaluate(0.45f, acc, 0xFFFFFFFF);
-    }
+    int pale() { return 0xFFFFFFFF; }
 
     GradientDrawable playerBg;
     GradientDrawable seekFill, volFill, lastFill;
@@ -457,10 +460,10 @@ public class MainActivity extends Activity implements ServiceConnection {
         if (seekFill != null) seekFill.setColor(pale());
         if (volFill != null) volFill.setColor(pale());
         if (pCur != null) {
-            pCur.setTextColor(pale());
-            pDur.setTextColor(pale());
-            volLo.setColorFilter(pale());
-            volHi.setColorFilter(pale());
+            pCur.setTextColor(0xD9FFFFFF);
+            pDur.setTextColor(0xD9FFFFFF);
+            volLo.setColorFilter(0xE6FFFFFF);
+            volHi.setColorFilter(0xE6FFFFFF);
         }
         if (svc != null) {
             Track t = svc.current();
@@ -950,8 +953,16 @@ public class MainActivity extends Activity implements ServiceConnection {
 
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(24), dp(28), dp(24), 0);
+        body.setPadding(dp(24), dp(28), dp(24), dp(14));
         col.addView(body, new LinearLayout.LayoutParams(MATCH, WRAP));
+        player.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> {
+            int h = (b - t) - heroH;
+            LinearLayout.LayoutParams blp = (LinearLayout.LayoutParams) body.getLayoutParams();
+            if (h > dp(200) && blp.height != h) {
+                blp.height = h;
+                body.setLayoutParams(blp);
+            }
+        });
 
         /* título, artista, corazón y más opciones */
         LinearLayout tr = new LinearLayout(this);
@@ -976,17 +987,18 @@ public class MainActivity extends Activity implements ServiceConnection {
         ImageButton more = ib(R.drawable.ic_more, C_TXT);
         GradientDrawable mb = new GradientDrawable();
         mb.setShape(GradientDrawable.OVAL);
-        mb.setColor(0x66222428);
+        mb.setColor(0xB32A2A32);
         more.setBackground(mb);
-        more.setPadding(dp(10), dp(10), dp(10), dp(10));
+        more.setPadding(dp(8), dp(8), dp(8), dp(8));
         more.setOnClickListener(v -> {
             Track cur = svc == null ? null : svc.current();
             if (cur != null) showTrackMenu(cur);
         });
-        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(34), dp(34));
         mlp.leftMargin = dp(8);
         tr.addView(more, mlp);
         body.addView(tr, new LinearLayout.LayoutParams(MATCH, WRAP));
+        body.addView(new View(this), new LinearLayout.LayoutParams(MATCH, 0, 0.8f));
 
         /* una línea de la letra: al tocarla se abre la letra grande */
         lyricsCard = new LinearLayout(this);
@@ -994,7 +1006,11 @@ public class MainActivity extends Activity implements ServiceConnection {
         lyrBody = tv("", 17, 0x80FFFFFF, false);
         lyrBody.setMaxLines(1);
         lyrBody.setEllipsize(TextUtils.TruncateAt.END);
-        lyricsCard.addView(lyrBody, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        lyrBody.setMaxWidth(dm.widthPixels - dp(110));
+        lyricsCard.addView(lyrBody, new LinearLayout.LayoutParams(WRAP, WRAP));
+        TextView chev = tv("›", 22, 0x99FFFFFF, false);
+        chev.setPadding(dp(8), 0, 0, 0);
+        lyricsCard.addView(chev, new LinearLayout.LayoutParams(WRAP, WRAP));
         lyricsCard.setVisibility(View.GONE);
         lyricsCard.setOnClickListener(v -> { if (lyr == null) fetchOnline(); else openLyrics(); });
         press(lyricsCard);
@@ -1005,11 +1021,11 @@ public class MainActivity extends Activity implements ServiceConnection {
 
         /* barra de tiempo gruesa */
         pSeek = new SeekBar(this);
-        pSeek.setProgressDrawable(barDrawable(dp(5), pale()));
+        pSeek.setProgressDrawable(barDrawable(dp(6), pale()));
         seekFill = lastFill;
         GradientDrawable th = new GradientDrawable();
         th.setShape(GradientDrawable.OVAL);
-        th.setColor(0xFFFFFFFF);
+        th.setColor(0x00000000);
         th.setSize(dp(12), dp(12));
         pSeek.setThumb(th);
         pSeek.setPadding(dp(6), 0, dp(6), 0);
@@ -1020,12 +1036,13 @@ public class MainActivity extends Activity implements ServiceConnection {
         skp.rightMargin = -dp(6);
         body.addView(pSeek, skp);
         LinearLayout times = new LinearLayout(this);
-        pCur = tv("0:00", 12, pale(), false);
-        pDur = tv("-0:00", 12, pale(), false);
+        pCur = tv("0:00", 12, 0xD9FFFFFF, false);
+        pDur = tv("-0:00", 12, 0xD9FFFFFF, false);
         times.addView(pCur);
         times.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
         times.addView(pDur);
         body.addView(times, new LinearLayout.LayoutParams(MATCH, WRAP));
+        body.addView(new View(this), new LinearLayout.LayoutParams(MATCH, 0, 1.2f));
 
         /* controles grandes, sin fondo */
         LinearLayout ctl = new LinearLayout(this);
@@ -1043,6 +1060,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         LinearLayout.LayoutParams cpp = new LinearLayout.LayoutParams(MATCH, WRAP);
         cpp.topMargin = dp(8);
         body.addView(ctl, cpp);
+        body.addView(new View(this), new LinearLayout.LayoutParams(MATCH, 0, 1.0f));
 
         /* volumen del teléfono */
         LinearLayout vol = new LinearLayout(this);
@@ -1050,14 +1068,14 @@ public class MainActivity extends Activity implements ServiceConnection {
         ImageView vl = new ImageView(this);
         volLo = vl;
         vl.setImageResource(R.drawable.ic_vol_low);
-        vl.setColorFilter(pale());
+        vl.setColorFilter(0xE6FFFFFF);
         vol.addView(vl, new LinearLayout.LayoutParams(dp(22), dp(22)));
         volSeek = new SeekBar(this);
-        volSeek.setProgressDrawable(barDrawable(dp(5), pale()));
+        volSeek.setProgressDrawable(barDrawable(dp(6), pale()));
         volFill = lastFill;
         GradientDrawable th2 = new GradientDrawable();
         th2.setShape(GradientDrawable.OVAL);
-        th2.setColor(0xFFFFFFFF);
+        th2.setColor(0x00000000);
         th2.setSize(dp(12), dp(12));
         volSeek.setThumb(th2);
         volSeek.setPadding(dp(6), 0, dp(6), 0);
@@ -1069,11 +1087,12 @@ public class MainActivity extends Activity implements ServiceConnection {
         ImageView vh = new ImageView(this);
         volHi = vh;
         vh.setImageResource(R.drawable.ic_vol_high);
-        vh.setColorFilter(pale());
+        vh.setColorFilter(0xE6FFFFFF);
         vol.addView(vh, new LinearLayout.LayoutParams(dp(22), dp(22)));
         LinearLayout.LayoutParams volp = new LinearLayout.LayoutParams(MATCH, WRAP);
         volp.topMargin = dp(6);
         body.addView(vol, volp);
+        body.addView(new View(this), new LinearLayout.LayoutParams(MATCH, 0, 0.4f));
 
         /* fila de abajo: letra, aleatorio y repetir */
         LinearLayout bot = new LinearLayout(this);
@@ -1118,7 +1137,10 @@ public class MainActivity extends Activity implements ServiceConnection {
         nextCard.addView(nr, nrp);
         LinearLayout.LayoutParams ncd = new LinearLayout.LayoutParams(MATCH, WRAP);
         ncd.topMargin = dp(18);
-        body.addView(nextCard, ncd);
+        ncd.leftMargin = dp(24);
+        ncd.rightMargin = dp(24);
+        ncd.topMargin = dp(8);
+        col.addView(nextCard, ncd);
 
         player.addView(col);
 
