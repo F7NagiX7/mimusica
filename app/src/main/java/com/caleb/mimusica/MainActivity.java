@@ -1389,7 +1389,9 @@ public class MainActivity extends Activity implements ServiceConnection {
                 if (c != null && c.id == t.id) reloadLyrics();
                 saveToFile(t, ft);
                 boolean sy = Lyrics.parse(ft).times != null;
-                Toast.makeText(this, sy ? (Online.lastIsrc != null ? "Letra de lrc.red ✓ (con sincronización)" : "Letra corregida ✓ (con sincronización)")
+                boolean ww = Online.lastWords != null;
+                String why = ww ? "" : "\nlrc.red: " + (LrcRed.note.isEmpty() ? "sin datos" : LrcRed.note);
+                Toast.makeText(this, sy ? (Online.lastIsrc != null ? "Letra de lrc.red ✓ (" + (ww ? "palabra por palabra" : "por línea") + ")" + why : "Letra corregida ✓ (por línea)" + why)
                         : "Letra corregida ✓ (solo texto: no encontré una con tiempos)", Toast.LENGTH_LONG).show();
             });
         }).start();

@@ -36,6 +36,9 @@ final class LrcRed {
         String isrc;
     }
 
+    /** Por qué no se usó lrc.red la última vez (para mostrarlo al usuario). */
+    static volatile String note = "";
+
     private static String ua() {
         return "MiMusica/1.0 (+https://github.com/F7NagiX7/mimusica" + (contact == null || contact.isEmpty() ? "" : "; contact: " + contact) + ")";
     }
@@ -78,35 +81,52 @@ final class LrcRed {
 
     /** Busca la canción y devuelve su letra con tiempos (o null si lrc.red no la tiene). IOException si no hay internet. */
     static Result find(String title, String artist, double wantSec) throws IOException {
-        String q = (title + " " + artist).trim();
-        if (q.isEmpty()) return null;
-        String js = get(BASE + "/search.json?q=" + URLEncoder.encode(q, "UTF-8"));
-        if (js == null) return null;
+        note = "";
         String isrc = null;
-        double bestD = 1e9;
-        try {
-            JSONArray hits = new JSONObject(js).optJSONArray("hits");
-            for (int i = 0; hits != null && i < hits.length(); i++) {
-                JSONObject h = hits.getJSONObject(i);
-                if (!like(title, h.optString("title"))) continue;
-                if (!artist.isEmpty() && !like(artist, h.optString("artist"))) continue;
-                double d = wantSec > 0 ? Math.abs(h.optDouble("duration", wantSec) - wantSec) : 0;
-                if (d <= 6 && d < bestD) {
-                    bestD = d;
-                    isrc = h.optString("isrc");
+        int total = 0;
+        String[] queries = {(title + " " + artist).trim(), title.trim()};
+        for (int qi = 0; qi < queries.length && isrc == null; qi++) {
+            String q = queries[qi];
+            if (q.isEmpty() || (qi == 1 && q.equals(queries[0]))) continue;
+            String js = get(BASE + "/search.json?q=" + URLEncoder.encode(q, "UTF-8"));
+            if (js == null) continue;
+            double bestD = 1e9;
+            try {
+                JSONArray hits = new JSONObject(js).optJSONArray("hits");
+                total += hits == null ? 0 : hits.length();
+                for (int i = 0; hits != null && i < hits.length(); i++) {
+                    JSONObject h = hits.getJSONObject(i);
+                    if (!like(title, h.optString("title"))) continue;
+                    double d = wantSec > 0 ? Math.abs(h.optDouble("duration", wantSec) - wantSec) : 0;
+                    boolean art = artist.isEmpty() || like(artist, h.optString("artist"));
+                    // con el mismo artista se tolera más diferencia de duración; sin él, casi exacta
+                    if (d <= (art ? 12 : 3) && d < bestD) {
+                        bestD = d;
+                        isrc = h.optString("isrc");
+                    }
                 }
+            } catch (Exception e) {
+                note = "respuesta rara";
+                return null;
             }
-        } catch (Exception e) {
+        }
+        if (isrc == null || isrc.isEmpty()) {
+            note = total == 0 ? "no la encontró" : "ninguna coincidió (título, artista o duración)";
             return null;
         }
-        if (isrc == null || isrc.isEmpty()) return null;
         String ttml = get(BASE + "/s/" + isrc + ".ttml");
         Result r = ttml == null ? null : fromTtml(ttml);
         if (r == null) {
             String lrc = get(BASE + "/s/" + isrc + ".lrc");
-            if (lrc == null || !lrc.contains("[")) return null;
+            if (lrc == null || !lrc.contains("[")) {
+                note = "la tiene sin tiempos";
+                return null;
+            }
             r = new Result();
             r.lrc = lrc;
+            note = "solo tiene tiempos por línea";
+        } else if (r.words == null) {
+            note = "solo tiene tiempos por línea";
         }
         r.isrc = isrc;
         return r;

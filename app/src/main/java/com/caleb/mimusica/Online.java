@@ -132,6 +132,7 @@ final class Online {
             } catch (IOException e) {
                 last = e;
                 r = null;
+                if (step.equals("lrcred")) LrcRed.note = "error " + e.getMessage();
             }
             if (r != null) {
                 if (synced(r)) return r;
