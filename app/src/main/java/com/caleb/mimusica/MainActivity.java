@@ -1382,12 +1382,13 @@ public class MainActivity extends Activity implements ServiceConnection {
                     return;
                 }
                 Store.saveLyr(this, t.id, ft);
+                if (Online.lastWords != null || Online.lastIsrc != null) Store.saveWords(this, t.id, Online.lastWords == null ? "" : Online.lastWords, Online.lastIsrc);
                 Store.setLyrOffset(this, t.id, 0);
                 Track c = svc == null ? null : svc.current();
                 if (c != null && c.id == t.id) reloadLyrics();
                 saveToFile(t, ft);
                 boolean sy = Lyrics.parse(ft).times != null;
-                Toast.makeText(this, sy ? "Letra corregida ✓ (con sincronización)"
+                Toast.makeText(this, sy ? (Online.lastIsrc != null ? "Letra de lrc.red ✓ (con sincronización)" : "Letra corregida ✓ (con sincronización)")
                         : "Letra corregida ✓ (solo texto: no encontré una con tiempos)", Toast.LENGTH_LONG).show();
             });
         }).start();
@@ -2012,6 +2013,13 @@ public class MainActivity extends Activity implements ServiceConnection {
         }
         View bottom = new View(this);
         lyrLines.addView(bottom, new LinearLayout.LayoutParams(MATCH, (int) (H * 0.7f)));
+        Track ct = svc == null ? null : svc.current();
+        if (ct != null && Store.fromLrcRed(this, ct.id)) {
+            TextView cr = tv("Letra y tiempos: lrc.red", 12, 0x80FFFFFF, false);
+            cr.setPadding(dp(24), dp(8), dp(24), dp(8));
+            cr.setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://lrc.red"))));
+            lyrLines.addView(cr, lyrLines.getChildCount() - 1, new LinearLayout.LayoutParams(WRAP, WRAP));
+        }
         fullFor = lyr;
     }
 
@@ -2079,6 +2087,19 @@ public class MainActivity extends Activity implements ServiceConnection {
         if (!Store.flag(this, "karaoke", true)) {
             for (LineSpan sp : lines[i].sp) sp.color = LYR_ON;
             lines[i].invalidate();
+            return;
+        }
+        LyrLine rv = lines[i];
+        if (lyr.ws != null && lyr.ws[i] != null && lyr.ws[i].length == rv.sp.length) {   // tiempos reales de lrc.red
+            long now = svc.pos() + lyrOff;
+            ArgbEvaluator ev2 = new ArgbEvaluator();
+            for (int k = 0; k < rv.sp.length; k++) {
+                float f = (now - lyr.ws[i][k]) / (float) Math.max(90L, lyr.we[i][k] - lyr.ws[i][k]);
+                f = Math.max(0f, Math.min(1f, f));
+                f = f * f * (3f - 2f * f);
+                rv.sp[k].color = (int) ev2.evaluate(f, LYR_DIM, LYR_ON);
+            }
+            rv.invalidate();
             return;
         }
         long t0 = lyr.times[i];
@@ -2746,6 +2767,7 @@ public class MainActivity extends Activity implements ServiceConnection {
                 } catch (Exception ignored) { }
             }
             if (txt != null) d = Lyrics.parse(txt);
+            if (d != null) d.attachWords(Store.words(this, t.id));
             final Lyrics.Doc fd = d;
             final String ft = txt;
             h.post(() -> {

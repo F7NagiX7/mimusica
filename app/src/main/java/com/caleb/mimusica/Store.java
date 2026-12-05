@@ -96,8 +96,11 @@ final class Store {
     /* ---------- Letras corregidas por el usuario ---------- */
 
     static String lyrText(Context c, long id) { return prefs(c).getString("ly:" + id, null); }
-    static void saveLyr(Context c, long id, String t) { prefs(c).edit().putString("ly:" + id, t).apply(); }
-    static void clearLyr(Context c, long id) { prefs(c).edit().remove("ly:" + id).apply(); }
+    static void saveLyr(Context c, long id, String t) { prefs(c).edit().putString("ly:" + id, t).remove("lw:" + id).remove("li:" + id).apply(); }
+    static void saveWords(Context c, long id, String w, String isrc) { prefs(c).edit().putString("lw:" + id, w).putString("li:" + id, isrc == null ? "" : isrc).apply(); }
+    static String words(Context c, long id) { return prefs(c).getString("lw:" + id, null); }
+    static boolean fromLrcRed(Context c, long id) { return prefs(c).contains("li:" + id); }
+    static void clearLyr(Context c, long id) { prefs(c).edit().remove("ly:" + id).remove("lw:" + id).remove("li:" + id).apply(); }
     static int lyrOffset(Context c, long id) { return prefs(c).getInt("lo:" + id, 0); }
 
     static void setLyrOffset(Context c, long id, int ms) {

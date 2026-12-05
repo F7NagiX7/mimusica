@@ -67,11 +67,16 @@ final class Online {
 
     /* ---------- Búsqueda ---------- */
 
+    /** Tiempos por palabra de la última búsqueda (solo si la letra vino de lrc.red); null si no hay. */
+    static String lastWords, lastIsrc;
+
     private static String best; // letra sin tiempos de reserva (mientras se busca una con tiempos)
 
     /** Devuelve la letra (con tiempos si alguien la tiene) o null. Lanza IOException si no hubo internet. */
     static synchronized String find(String rawTitle, String rawArtist, long durMs) throws IOException {
         best = null;
+        lastWords = null;
+        lastIsrc = null;
         String title = cleanTitle(rawTitle);
         String artist = cleanArtist(rawArtist);
         int dash = title.indexOf(" - ");               // "Artista - Título" metido en el título
@@ -91,10 +96,19 @@ final class Online {
         IOException last = null;
         String r;
 
-        String[] steps = {"lrcget", "lrcsearch", "netease", "ovh"};
+        String[] steps = {"lrcred", "lrcget", "lrcsearch", "netease", "ovh"};
         for (String step : steps) {
             try {
                 switch (step) {
+                    case "lrcred": {
+                        LrcRed.Result lr = LrcRed.find(title, artist, want);
+                        r = lr == null ? null : lr.lrc;
+                        if (lr != null) {
+                            lastWords = lr.words;
+                            lastIsrc = lr.isrc;
+                        }
+                        break;
+                    }
                     case "lrcget":
                         r = lrcGet(rawTitle, rawArtist, want);
                         if (r == null && !artist.isEmpty()) r = lrcGet(title, artist, want);

@@ -25,10 +25,44 @@ final class Lyrics {
     static final class Doc {
         final String[] lines;
         final long[] times;
+        long[][] ws, we;   // tiempo real de cada palabra por línea (null si no se tiene)
 
         Doc(String[] lines, long[] times) {
             this.lines = lines;
             this.times = times;
+        }
+
+        /** Pone los tiempos por palabra ("ini,fin;ini,fin" por línea). Se ignora lo que no cuadre con la letra actual. */
+        void attachWords(String s) {
+            if (s == null || times == null) return;
+            String[] ls = s.split("\n", -1);
+            if (ls.length != lines.length) return;
+            long[][] a = new long[ls.length][], b = new long[ls.length][];
+            boolean any = false;
+            for (int i = 0; i < ls.length; i++) {
+                if (ls[i].isEmpty()) continue;
+                String[] ps = ls[i].split(";");
+                String t = lines[i].trim();
+                int cnt = t.isEmpty() ? 0 : t.split("\\s+").length;
+                if (ps.length != cnt) continue;
+                long[] x = new long[ps.length], y = new long[ps.length];
+                try {
+                    for (int k = 0; k < ps.length; k++) {
+                        String[] q = ps[k].split(",");
+                        x[k] = Long.parseLong(q[0]);
+                        y[k] = Long.parseLong(q[1]);
+                    }
+                } catch (Exception e) {
+                    continue;
+                }
+                a[i] = x;
+                b[i] = y;
+                any = true;
+            }
+            if (any) {
+                ws = a;
+                we = b;
+            }
         }
 
         /** Línea que suena en ese instante (-1 si aún no empieza o no hay tiempos). */
