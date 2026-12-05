@@ -26,6 +26,7 @@ final class TagWriter {
     /** Qué cambiar en el archivo; null = no tocar. */
     static final class Edits {
         String lyrics, title, artist, album;
+        byte[] cover;
 
         boolean tags() {
             return title != null || artist != null || album != null;
@@ -55,7 +56,7 @@ final class TagWriter {
                 if (in == null) return ERROR;
                 copy(in, o);
             }
-            if (TagCore.rewrite(src, dst, ed.lyrics, ed.title, ed.artist, ed.album) == TagCore.UNSUPPORTED) return UNSUPPORTED;
+            if (TagCore.rewrite(src, dst, ed.lyrics, ed.title, ed.artist, ed.album, ed.cover) == TagCore.UNSUPPORTED) return UNSUPPORTED;
             if (ed.lyrics != null) {
                 String back;
                 try (FileInputStream f = new FileInputStream(dst)) {

@@ -1435,7 +1435,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         final Track t = pendT;
         final TagWriter.Edits ed = pendEd;
         if (t == null || ed == null) return;
-        final String what = ed.tags() ? "las etiquetas" : "la letra";
+        final String what = ed.cover != null ? "la carátula" : ed.tags() ? "las etiquetas" : "la letra";
         final boolean cur = svc != null && svc.current() != null && svc.current().id == t.id;
         final int[] st = cur ? svc.detach() : null;   // se suelta el archivo mientras se reescribe
         Toast.makeText(this, "Guardando " + what + " en el archivo…", Toast.LENGTH_SHORT).show();
@@ -1452,12 +1452,12 @@ public class MainActivity extends Activity implements ServiceConnection {
             final android.content.IntentSender fc = consent;
             h.post(() -> {
                 if (st != null && svc != null) svc.attach(st[0], st[1] == 1);
-                String keep = ed.tags() ? "" : " Quedó guardada en la app.";
+                String keep = ed.tags() ? "" : (ed.cover != null ? " Quedó guardada solo en la app." : " Quedó guardada en la app.");
                 switch (fr) {
                     case TagWriter.OK:
                         pendT = null;
                         pendEd = null;
-                        Toast.makeText(this, ed.tags() ? "Etiquetas guardadas ✓" : "Letra guardada dentro del archivo ✓", Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, ed.cover != null ? "Carátula guardada dentro del archivo ✓" : ed.tags() ? "Etiquetas guardadas ✓" : "Letra guardada dentro del archivo ✓", Toast.LENGTH_LONG).show();
                         if (ed.tags()) tagsSaved(t, ed);
                         break;
                     case TagWriter.UNSUPPORTED:
@@ -1515,6 +1515,8 @@ public class MainActivity extends Activity implements ServiceConnection {
                         else {
                             Toast.makeText(this, "Imagen cambiada ✓", Toast.LENGTH_SHORT).show();
                             artChanged();
+                            if (imgTrack != null && dst.equals(Art.coverFile(this, imgTrack))) embedCover(imgTrack, dst);
+                            imgTrack = null;
                         }
                     });
                 }).start();
@@ -2631,7 +2633,7 @@ public class MainActivity extends Activity implements ServiceConnection {
                 showPicker("Elige la carátula", cs, false, f.exists() ? () -> {
                     f.delete();
                     artChanged();
-                } : null, () -> pickImage(f), c -> saveImage(c, f, "Carátula cambiada ✓"));
+                } : null, () -> { imgTrack = t; pickImage(f); }, c -> saveImage(c, f, "Carátula cambiada ✓", t));
             });
         }).start();
     }
@@ -2703,7 +2705,34 @@ public class MainActivity extends Activity implements ServiceConnection {
         }
     }
 
+    /** Escribe la carátula elegida dentro del archivo de música (MP3 y FLAC). */
+    void embedCover(Track t, java.io.File img) {
+        if (t == null || img == null || !img.exists()) return;
+        try {
+            byte[] b = new byte[(int) img.length()];
+            try (java.io.FileInputStream in = new java.io.FileInputStream(img)) {
+                int n = 0;
+                while (n < b.length) {
+                    int r = in.read(b, n, b.length - n);
+                    if (r < 0) break;
+                    n += r;
+                }
+            }
+            TagWriter.Edits e = new TagWriter.Edits();
+            e.cover = b;
+            pendT = t;
+            pendEd = e;
+            doWrite();
+        } catch (Exception ignored) { }
+    }
+
+    Track imgTrack;
+
     void saveImage(final Covers.Cand c, final java.io.File dst, final String ok) {
+        saveImage(c, dst, ok, null);
+    }
+
+    void saveImage(final Covers.Cand c, final java.io.File dst, final String ok, final Track embedFor) {
         Toast.makeText(this, "Guardando…", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             final String err = c.full.startsWith("local:") ? saveLocal(c.full, dst) : Covers.save(c.full, dst);
@@ -2713,6 +2742,7 @@ public class MainActivity extends Activity implements ServiceConnection {
                 } else {
                     Toast.makeText(this, ok, Toast.LENGTH_SHORT).show();
                     artChanged();
+                    if (embedFor != null) embedCover(embedFor, dst);
                 }
             });
         }).start();

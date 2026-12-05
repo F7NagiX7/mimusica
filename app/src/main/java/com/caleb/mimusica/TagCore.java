@@ -25,19 +25,24 @@ final class TagCore {
 
     /** Cada dato en null = no se toca. */
     static int rewrite(File src, File dst, String lyrics, String title, String artist, String album) throws IOException {
+        return rewrite(src, dst, lyrics, title, artist, album, null);
+    }
+
+    /** cover = imagen JPEG que pasa a ser la carátula del archivo (null = no se toca). */
+    static int rewrite(File src, File dst, String lyrics, String title, String artist, String album, byte[] cover) throws IOException {
         if (lyrics != null) lyrics = lyrics.replace("\r\n", "\n").replace('\r', '\n').trim();
         try (RandomAccessFile in = new RandomAccessFile(src, "r");
              OutputStream out = new BufferedOutputStream(new FileOutputStream(dst), 1 << 16)) {
             byte[] h = new byte[10];
             int n = in.read(h);
             if (n >= 4 && h[0] == 'f' && h[1] == 'L' && h[2] == 'a' && h[3] == 'C') {
-                return flac(in, out, lyrics, title, artist, album) ? FLAC : UNSUPPORTED;
+                return flac(in, out, lyrics, title, artist, album, cover) ? FLAC : UNSUPPORTED;
             }
             if (n >= 10 && h[0] == 'I' && h[1] == 'D' && h[2] == '3') {
-                return id3(in, h, out, lyrics, title, artist, album) ? MP3 : UNSUPPORTED;
+                return id3(in, h, out, lyrics, title, artist, album, cover) ? MP3 : UNSUPPORTED;
             }
             if (n >= 2 && (h[0] & 0xFF) == 0xFF && (h[1] & 0xE0) == 0xE0) {
-                return id3(in, null, out, lyrics, title, artist, album) ? MP3 : UNSUPPORTED;   // mp3 sin etiqueta
+                return id3(in, null, out, lyrics, title, artist, album, cover) ? MP3 : UNSUPPORTED;   // mp3 sin etiqueta
             }
             return UNSUPPORTED;
         }
@@ -75,7 +80,7 @@ final class TagCore {
     /* ---------------- MP3 ---------------- */
 
     private static boolean id3(RandomAccessFile in, byte[] h, OutputStream out, String lyrics,
-                               String title, String artist, String album) throws IOException {
+                               String title, String artist, String album, byte[] cover) throws IOException {
         int ver = 3;
         long oldEnd = 0;
         ArrayList<byte[]> kept = new ArrayList<>();
@@ -108,6 +113,7 @@ final class TagCore {
                 if (title != null && id.equals("TIT2")) drop = true;
                 if (artist != null && id.equals("TPE1")) drop = true;
                 if (album != null && id.equals("TALB")) drop = true;
+                if (cover != null && id.equals("APIC")) drop = true;
                 if (lyrics != null && id.equals("TXXX") && fs >= 2) {
                     String d = new String(fr, 11, (int) Math.min(fs - 1, 40), StandardCharsets.ISO_8859_1)
                             .replace("\u0000", "").toLowerCase(Locale.ROOT);
@@ -121,6 +127,23 @@ final class TagCore {
         if (title != null) added.add(textFrame("TIT2", title, ver));
         if (artist != null) added.add(textFrame("TPE1", artist, ver));
         if (album != null) added.add(textFrame("TALB", album, ver));
+        if (cover != null) {
+            byte[] mime = "image/jpeg".getBytes(StandardCharsets.ISO_8859_1);
+            byte[] body2 = new byte[1 + mime.length + 1 + 1 + 1 + cover.length];   // codificación, MIME\0, tipo, descripción\0, datos
+            int q = 0;
+            body2[q++] = 0;
+            System.arraycopy(mime, 0, body2, q, mime.length);
+            q += mime.length;
+            body2[q++] = 0;
+            body2[q++] = 3;                    // 3 = portada (frontal)
+            body2[q++] = 0;
+            System.arraycopy(cover, 0, body2, q, cover.length);
+            byte[] ap = new byte[10 + body2.length];
+            ap[0] = 'A'; ap[1] = 'P'; ap[2] = 'I'; ap[3] = 'C';
+            if (ver == 4) putSyncsafe(ap, 4, body2.length); else putBe32(ap, 4, body2.length);
+            System.arraycopy(body2, 0, ap, 10, body2.length);
+            added.add(ap);
+        }
         byte[] body;
         if (lyrics == null) {
             body = null;
@@ -214,7 +237,7 @@ final class TagCore {
     }
 
     private static boolean flac(RandomAccessFile in, OutputStream out, String lyrics,
-                                String title, String artist, String album) throws IOException {
+                                String title, String artist, String album, byte[] cover) throws IOException {
         in.seek(4);
         ArrayList<Blk> blocks = new ArrayList<>();
         int vorbisAt = -1;
@@ -232,6 +255,8 @@ final class TagCore {
                 vorbisAt = blocks.size();
                 oldV = d;
                 blocks.add(new Blk(4, null));
+            } else if (type == 6 && cover != null) {
+                // la imagen anterior se reemplaza por la nueva
             } else if (type != 1) {
                 blocks.add(new Blk(type, d));
             }
@@ -283,6 +308,26 @@ final class TagCore {
         if (vorbisAt >= 0) blocks.get(vorbisAt).data = vb;
         else blocks.add(new Blk(4, vb));
 
+        if (cover != null) {
+            byte[] mime = "image/jpeg".getBytes(StandardCharsets.ISO_8859_1);
+            java.io.ByteArrayOutputStream pb = new java.io.ByteArrayOutputStream();
+            int[] vals = {3, mime.length};
+            for (int x : vals) {
+                pb.write(x >> 24); pb.write(x >> 16); pb.write(x >> 8); pb.write(x);
+            }
+            pb.write(mime);
+            int[] rest = {0, 0, 0, 24, 0};    // descripción vacía, ancho, alto, profundidad (no se usan)
+            for (int i = 0; i < rest.length; i++) {
+                int x = rest[i];
+                pb.write(x >> 24); pb.write(x >> 16); pb.write(x >> 8); pb.write(x);
+            }
+            int ln = cover.length;
+            pb.write(ln >> 24); pb.write(ln >> 16); pb.write(ln >> 8); pb.write(ln);
+            pb.write(cover);
+            byte[] pic = pb.toByteArray();
+            if (pic.length > 16_000_000) return false;
+            blocks.add(new Blk(6, pic));
+        }
         out.write(new byte[]{'f', 'L', 'a', 'C'});
         for (Blk k : blocks) {
             out.write(k.type);
