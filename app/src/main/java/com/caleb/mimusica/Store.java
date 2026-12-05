@@ -95,6 +95,8 @@ final class Store {
 
     /* ---------- Letras corregidas por el usuario ---------- */
 
+    static String str(Context c, String k, String def) { return prefs(c).getString("s:" + k, def); }
+    static void setStr(Context c, String k, String v) { prefs(c).edit().putString("s:" + k, v).apply(); }
     static String lyrText(Context c, long id) { return prefs(c).getString("ly:" + id, null); }
     static void saveLyr(Context c, long id, String t) { prefs(c).edit().putString("ly:" + id, t).remove("lw:" + id).remove("li:" + id).apply(); }
     static void saveWords(Context c, long id, String w, String isrc) { prefs(c).edit().putString("lw:" + id, w).putString("li:" + id, isrc == null ? "" : isrc).apply(); }

@@ -27,7 +27,7 @@ final class LrcRed {
     private LrcRed() { }
 
     /** Correo de contacto que pide lrc.red en el User-Agent. */
-    static final String CONTACT = "";
+    static volatile String contact = "";
     private static final String BASE = "https://lrc.red";
 
     static final class Result {
@@ -37,7 +37,7 @@ final class LrcRed {
     }
 
     private static String ua() {
-        return "MiMusica/1.0 (+https://github.com/F7NagiX7/mimusica" + (CONTACT.isEmpty() ? "" : "; " + CONTACT) + ")";
+        return "MiMusica/1.0 (+https://github.com/F7NagiX7/mimusica" + (contact == null || contact.isEmpty() ? "" : "; contact: " + contact) + ")";
     }
 
     private static String get(String url) throws IOException {
