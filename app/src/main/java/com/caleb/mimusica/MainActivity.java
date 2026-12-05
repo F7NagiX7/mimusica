@@ -331,6 +331,58 @@ public class MainActivity extends Activity implements ServiceConnection {
         heroScrim.setColors(new int[]{edge & 0x00FFFFFF, edge});
     }
 
+    /** Imagen cuyo borde de abajo se desvanece (deja ver el fondo desenfocado de atrás). */
+    class FadeImage extends ImageView {
+        final android.graphics.Paint fp = new android.graphics.Paint();
+        FadeImage(Context c) {
+            super(c);
+            fp.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT));
+        }
+        @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+            super.onSizeChanged(w, h, ow, oh);
+            fp.setShader(new android.graphics.LinearGradient(0, h * 0.5f, 0, h,
+                    0x00000000, 0xFF000000, android.graphics.Shader.TileMode.CLAMP));
+        }
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            int n = c.saveLayer(0, 0, getWidth(), getHeight(), null);
+            super.onDraw(c);
+            c.drawRect(0, 0, getWidth(), getHeight(), fp);
+            c.restoreToCount(n);
+        }
+        @Override public void setImageBitmap(Bitmap b) {
+            super.setImageBitmap(b);
+            setBlur(b);
+        }
+        @Override public void setImageResource(int r) {
+            super.setImageResource(r);
+            setBlur(null);
+        }
+    }
+
+    /** Fondo del reproductor: la carátula muy desenfocada (se reduce a casi nada y se estira suave). */
+    void setBlur(Bitmap b) {
+        if (player == null) return;
+        if (b == null || b.isRecycled()) {
+            player.setBackground(playerBg);
+            return;
+        }
+        try {
+            Bitmap m = Bitmap.createScaledBitmap(b, 40, 40, true);
+            Bitmap t = Bitmap.createScaledBitmap(m, 9, 9, true);
+            android.graphics.drawable.BitmapDrawable bd = new android.graphics.drawable.BitmapDrawable(getResources(), t);
+            bd.setFilterBitmap(true);
+            bd.setGravity(Gravity.FILL);
+            android.graphics.drawable.Drawable dim = new android.graphics.drawable.ColorDrawable(0x4D000000);
+            player.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{bd, dim}));
+        } catch (Throwable e) {
+            player.setBackground(playerBg);
+        }
+    }
+
+    int pale() {
+        return (Integer) new ArgbEvaluator().evaluate(0.45f, acc, 0xFFFFFFFF);
+    }
+
     GradientDrawable playerBg;
     GradientDrawable seekFill, volFill, lastFill;
     ImageView volLo, volHi;
@@ -359,7 +411,7 @@ public class MainActivity extends Activity implements ServiceConnection {
     /** Barra redondeada y gruesa: fondo claro y relleno sólido. */
     android.graphics.drawable.LayerDrawable barDrawable(int h, int fill) {
         GradientDrawable bgD = new GradientDrawable();
-        bgD.setColor(0x40FFFFFF);
+        bgD.setColor(0x47FFFFFF);
         bgD.setCornerRadius(h / 2f);
         bgD.setSize(-1, h);
         GradientDrawable fg = new GradientDrawable();
@@ -373,6 +425,10 @@ public class MainActivity extends Activity implements ServiceConnection {
                 new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{bgD, clip});
         ld.setId(0, android.R.id.background);
         ld.setId(1, android.R.id.progress);
+        for (int i = 0; i < 2; i++) {
+            ld.setLayerHeight(i, h);
+            ld.setLayerGravity(i, Gravity.CENTER_VERTICAL | Gravity.FILL_HORIZONTAL);
+        }
         return ld;
     }
 
@@ -398,13 +454,13 @@ public class MainActivity extends Activity implements ServiceConnection {
         if (playBg == null) return;
         playBg.setColor(acc);
         miniFill.setBackgroundColor(acc);
-        if (seekFill != null) seekFill.setColor(acc);
-        if (volFill != null) volFill.setColor(acc);
+        if (seekFill != null) seekFill.setColor(pale());
+        if (volFill != null) volFill.setColor(pale());
         if (pCur != null) {
-            pCur.setTextColor(acc);
-            pDur.setTextColor(acc);
-            volLo.setColorFilter(acc);
-            volHi.setColorFilter(acc);
+            pCur.setTextColor(pale());
+            pDur.setTextColor(pale());
+            volLo.setColorFilter(pale());
+            volHi.setColorFilter(pale());
         }
         if (svc != null) {
             Track t = svc.current();
@@ -860,9 +916,9 @@ public class MainActivity extends Activity implements ServiceConnection {
         col.setPadding(0, 0, 0, dp(16));
 
         /* portada a todo el ancho, que se funde con el fondo (estilo Apple Music) */
-        final int heroH = Math.min(dm.widthPixels, (int) (dm.heightPixels * 0.46f));
+        final int heroH = Math.min(dm.widthPixels, (int) (dm.heightPixels * 0.5f));
         FrameLayout hero = new FrameLayout(this);
-        pArt = new ImageView(this);
+        pArt = new FadeImage(this);
         pArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
         pArt.setOnLongClickListener(v -> {
             Track cur = svc == null ? null : svc.current();
@@ -874,10 +930,6 @@ public class MainActivity extends Activity implements ServiceConnection {
         View scrimTop = new View(this);
         scrimTop.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x99000000, 0x00000000}));
         hero.addView(scrimTop, new FrameLayout.LayoutParams(MATCH, dp(170), Gravity.TOP));
-        heroScrim = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x00000000, tint});
-        View scrimBot = new View(this);
-        scrimBot.setBackground(heroScrim);
-        hero.addView(scrimBot, new FrameLayout.LayoutParams(MATCH, (int) (heroH * 0.55f), Gravity.BOTTOM));
         heroTop = new LinearLayout(this);
         heroTop.setOrientation(LinearLayout.VERTICAL);
         heroTop.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -898,7 +950,7 @@ public class MainActivity extends Activity implements ServiceConnection {
 
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(24), dp(2), dp(24), 0);
+        body.setPadding(dp(24), dp(28), dp(24), 0);
         col.addView(body, new LinearLayout.LayoutParams(MATCH, WRAP));
 
         /* título, artista, corazón y más opciones */
@@ -953,21 +1005,23 @@ public class MainActivity extends Activity implements ServiceConnection {
 
         /* barra de tiempo gruesa */
         pSeek = new SeekBar(this);
-        pSeek.setProgressDrawable(barDrawable(dp(5), acc));
+        pSeek.setProgressDrawable(barDrawable(dp(5), pale()));
         seekFill = lastFill;
         GradientDrawable th = new GradientDrawable();
         th.setShape(GradientDrawable.OVAL);
-        th.setColor(0x00000000);
-        th.setSize(dp(18), dp(18));
+        th.setColor(0xFFFFFFFF);
+        th.setSize(dp(12), dp(12));
         pSeek.setThumb(th);
-        pSeek.setPadding(0, 0, 0, 0);
+        pSeek.setPadding(dp(6), 0, dp(6), 0);
         pSeek.setSplitTrack(false);
         LinearLayout.LayoutParams skp = new LinearLayout.LayoutParams(MATCH, dp(24));
         skp.topMargin = dp(6);
+        skp.leftMargin = -dp(6);
+        skp.rightMargin = -dp(6);
         body.addView(pSeek, skp);
         LinearLayout times = new LinearLayout(this);
-        pCur = tv("0:00", 12, acc, false);
-        pDur = tv("-0:00", 12, acc, false);
+        pCur = tv("0:00", 12, pale(), false);
+        pDur = tv("-0:00", 12, pale(), false);
         times.addView(pCur);
         times.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
         times.addView(pDur);
@@ -996,16 +1050,17 @@ public class MainActivity extends Activity implements ServiceConnection {
         ImageView vl = new ImageView(this);
         volLo = vl;
         vl.setImageResource(R.drawable.ic_vol_low);
-        vl.setColorFilter(acc);
+        vl.setColorFilter(pale());
         vol.addView(vl, new LinearLayout.LayoutParams(dp(22), dp(22)));
         volSeek = new SeekBar(this);
-        volSeek.setProgressDrawable(barDrawable(dp(5), acc));
+        volSeek.setProgressDrawable(barDrawable(dp(5), pale()));
         volFill = lastFill;
         GradientDrawable th2 = new GradientDrawable();
         th2.setShape(GradientDrawable.OVAL);
-        th2.setColor(0x00000000);
-        th2.setSize(dp(18), dp(18));
+        th2.setColor(0xFFFFFFFF);
+        th2.setSize(dp(12), dp(12));
         volSeek.setThumb(th2);
+        volSeek.setPadding(dp(6), 0, dp(6), 0);
         volSeek.setSplitTrack(false);
         LinearLayout.LayoutParams vsp = new LinearLayout.LayoutParams(0, dp(28), 1f);
         vsp.leftMargin = dp(10);
@@ -1014,7 +1069,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         ImageView vh = new ImageView(this);
         volHi = vh;
         vh.setImageResource(R.drawable.ic_vol_high);
-        vh.setColorFilter(acc);
+        vh.setColorFilter(pale());
         vol.addView(vh, new LinearLayout.LayoutParams(dp(22), dp(22)));
         LinearLayout.LayoutParams volp = new LinearLayout.LayoutParams(MATCH, WRAP);
         volp.topMargin = dp(6);
