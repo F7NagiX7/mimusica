@@ -367,13 +367,21 @@ public class MainActivity extends Activity implements ServiceConnection {
             return;
         }
         try {
-            Bitmap m = Bitmap.createScaledBitmap(b, 40, 40, true);
-            Bitmap t = Bitmap.createBitmap(9, 9, Bitmap.Config.ARGB_8888);
+            final int N = 48;
+            Bitmap m = Bitmap.createScaledBitmap(b, 96, 96, true);
+            Bitmap t = Bitmap.createBitmap(N, N, Bitmap.Config.ARGB_8888);
             android.graphics.Paint sp = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
             android.graphics.ColorMatrix cm = new android.graphics.ColorMatrix();
             cm.setSaturation(1.5f);
             sp.setColorFilter(new android.graphics.ColorMatrixColorFilter(cm));
-            new android.graphics.Canvas(t).drawBitmap(m, new android.graphics.Rect(0, 0, 40, 40), new android.graphics.Rect(0, 0, 9, 9), sp);
+            new android.graphics.Canvas(t).drawBitmap(m, new android.graphics.Rect(0, 0, 96, 96), new android.graphics.Rect(0, 0, N, N), sp);
+            int[] px = new int[N * N];
+            t.getPixels(px, 0, N, 0, 0, N, N);
+            for (int k = 0; k < 4; k++) {
+                boxBlur(px, N, 6, true);
+                boxBlur(px, N, 6, false);
+            }
+            t.setPixels(px, 0, N, 0, 0, N, N);
             android.graphics.drawable.BitmapDrawable bd = new android.graphics.drawable.BitmapDrawable(getResources(), t);
             bd.setFilterBitmap(true);
             bd.setGravity(Gravity.FILL);
@@ -381,6 +389,30 @@ public class MainActivity extends Activity implements ServiceConnection {
             player.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{bd, dim}));
         } catch (Throwable e) {
             player.setBackground(playerBg);
+        }
+    }
+
+    /** Desenfoque de caja en una dirección (la imagen es chica: 48x48, casi no cuesta). */
+    static void boxBlur(int[] px, int n, int r, boolean horiz) {
+        int[] out = new int[n];
+        for (int line = 0; line < n; line++) {
+            for (int i = 0; i < n; i++) {
+                int a = 0, rr = 0, g = 0, bl = 0, c = 0;
+                for (int d = -r; d <= r; d++) {
+                    int k = Math.max(0, Math.min(n - 1, i + d));
+                    int v = horiz ? px[line * n + k] : px[k * n + line];
+                    a += v >>> 24;
+                    rr += (v >> 16) & 255;
+                    g += (v >> 8) & 255;
+                    bl += v & 255;
+                    c++;
+                }
+                out[i] = ((a / c) << 24) | ((rr / c) << 16) | ((g / c) << 8) | (bl / c);
+            }
+            for (int i = 0; i < n; i++) {
+                if (horiz) px[line * n + i] = out[i];
+                else px[i * n + line] = out[i];
+            }
         }
     }
 
