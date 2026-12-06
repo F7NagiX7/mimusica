@@ -120,6 +120,17 @@ public class MainActivity extends Activity implements ServiceConnection {
         }
     }
     static final int LYR_DIM = 0x66FFFFFF, LYR_ON = 0xFFFFFFFF;
+
+    /** Pinta letra por letra: fw[k] (0..1) es cuánto de la palabra k ya sonó; cada letra se enciende en su turno. */
+    static void paintChars(LineSpan[] sp, int[] wd, int[] wi, int[] wn, float[] fw) {
+        ArgbEvaluator ev = new ArgbEvaluator();
+        for (int c = 0; c < sp.length; c++) {
+            float f = fw[wd[c]] * wn[c] - wi[c];
+            f = Math.max(0f, Math.min(1f, f));
+            f = f * f * (3f - 2f * f);
+            sp[c].color = f <= 0f ? LYR_DIM : f >= 1f ? LYR_ON : (int) ev.evaluate(f, LYR_DIM, LYR_ON);
+        }
+    }
     Lyrics.Doc fullFor;
     boolean fullReady;
     int fullIdx = -1;
@@ -1884,17 +1895,33 @@ public class MainActivity extends Activity implements ServiceConnection {
             android.text.SpannableString ss = new android.text.SpannableString(curLine);
             java.util.regex.Matcher mt = java.util.regex.Pattern.compile("\\S+").matcher(curLine);
             ArrayList<LineSpan> sps = new ArrayList<>();
+            ArrayList<int[]> info = new ArrayList<>();
             ArrayList<float[]> ab = new ArrayList<>();
+            int wc = 0;
             while (mt.find()) {
-                LineSpan sp = new LineSpan(LYR_DIM);
-                ss.setSpan(sp, mt.start(), mt.end(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                sps.add(sp);
+                int n = mt.end() - mt.start();
+                for (int j = 0; j < n; j++) {
+                    LineSpan sp = new LineSpan(LYR_DIM);
+                    ss.setSpan(sp, mt.start() + j, mt.start() + j + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    sps.add(sp);
+                    info.add(new int[]{wc, j, n});
+                }
                 ab.add(new float[]{mt.start() / (float) curLine.length(), mt.end() / (float) curLine.length()});
+                wc++;
             }
             mSp = sps.toArray(new LineSpan[0]);
-            mA = new float[mSp.length];
-            mB = new float[mSp.length];
+            mWd = new int[mSp.length];
+            mWi = new int[mSp.length];
+            mWn = new int[mSp.length];
             for (int k = 0; k < mSp.length; k++) {
+                mWd[k] = info.get(k)[0];
+                mWi[k] = info.get(k)[1];
+                mWn[k] = info.get(k)[2];
+            }
+            mNw = wc;
+            mA = new float[wc];
+            mB = new float[wc];
+            for (int k = 0; k < wc; k++) {
                 mA[k] = ab.get(k)[0];
                 mB[k] = ab.get(k)[1];
             }
@@ -1916,6 +1943,8 @@ public class MainActivity extends Activity implements ServiceConnection {
 
     LineSpan[] mSp = new LineSpan[0];
     float[] mA = new float[0], mB = new float[0];
+    int[] mWd = new int[0], mWi = new int[0], mWn = new int[0];
+    int mNw;
     boolean mRun;
 
     final Runnable miniFrame = new Runnable() {
@@ -1940,27 +1969,22 @@ public class MainActivity extends Activity implements ServiceConnection {
     void miniKaraoke() {
         int i = lyrIdx;
         if (lyr == null || lyr.times == null || svc == null || mSp.length == 0 || i < 0 || i >= lyr.times.length) return;
-        ArgbEvaluator ev = new ArgbEvaluator();
         long now = svc.pos() + lyrOff;
-        if (lyr.ws != null && lyr.ws[i] != null && lyr.ws[i].length == mSp.length) {
-            for (int k = 0; k < mSp.length; k++) {
-                float f = (now - lyr.ws[i][k]) / (float) Math.max(90L, lyr.we[i][k] - lyr.ws[i][k]);
-                f = Math.max(0f, Math.min(1f, f));
-                f = f * f * (3f - 2f * f);
-                mSp[k].color = (int) ev.evaluate(f, LYR_DIM, LYR_ON);
+        float[] fw = new float[mNw];
+        if (lyr.ws != null && lyr.ws[i] != null && lyr.ws[i].length == mNw) {
+            for (int k = 0; k < mNw; k++) {
+                fw[k] = Math.max(0f, Math.min(1f, (now - lyr.ws[i][k]) / (float) Math.max(90L, lyr.we[i][k] - lyr.ws[i][k])));
             }
         } else {
             long t0 = lyr.times[i];
             long span = i + 1 < lyr.times.length ? lyr.times[i + 1] - t0 : 4000;
             float dur = Math.max(600f, Math.min(span * 0.85f, 7000f));
             float p = (now - t0) / dur;
-            for (int k = 0; k < mSp.length; k++) {
-                float f = (p - mA[k]) / Math.max(0.0001f, mB[k] - mA[k]);
-                f = Math.max(0f, Math.min(1f, f));
-                f = f * f * (3f - 2f * f);
-                mSp[k].color = (int) ev.evaluate(f, LYR_DIM, LYR_ON);
+            for (int k = 0; k < mNw; k++) {
+                fw[k] = Math.max(0f, Math.min(1f, (p - mA[k]) / Math.max(0.0001f, mB[k] - mA[k])));
             }
         }
+        paintChars(mSp, mWd, mWi, mWn, fw);
         lyrBody.invalidate();
     }
 
@@ -1970,6 +1994,8 @@ public class MainActivity extends Activity implements ServiceConnection {
     static final class LyrLine extends TextView {
         LineSpan[] sp = new LineSpan[0];
         float[] a = new float[0], b = new float[0];   // en qué parte de la línea empieza y termina cada palabra
+        int[] wd = new int[0], wi = new int[0], wn = new int[0];   // por letra: palabra, posición en la palabra, largo de la palabra
+        int nw;
         float blur = 0f;
 
         LyrLine(Context c) {
@@ -2072,17 +2098,32 @@ public class MainActivity extends Activity implements ServiceConnection {
                 rg.add(new int[]{m.start(), m.end()});
                 total += m.end() - m.start();
             }
-            LineSpan[] sp = new LineSpan[rg.size()];
+            int nch = 0;
+            for (int[] r : rg) nch += r[1] - r[0];
+            LineSpan[] sp = new LineSpan[nch];
+            int[] cwd = new int[nch], cwi = new int[nch], cwn = new int[nch];
             float[] fa = new float[rg.size()], fb = new float[rg.size()];
             float cum = 0;
-            for (int k = 0; k < sp.length; k++) {
-                sp[k] = new LineSpan(LYR_ON);
-                sb.setSpan(sp[k], rg.get(k)[0], rg.get(k)[1], Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            int ci = 0;
+            for (int k = 0; k < rg.size(); k++) {
+                int n = rg.get(k)[1] - rg.get(k)[0];
+                for (int j = 0; j < n; j++) {
+                    sp[ci] = new LineSpan(LYR_ON);
+                    sb.setSpan(sp[ci], rg.get(k)[0] + j, rg.get(k)[0] + j + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    cwd[ci] = k;
+                    cwi[ci] = j;
+                    cwn[ci] = n;
+                    ci++;
+                }
                 fa[k] = cum / total;
-                cum += rg.get(k)[1] - rg.get(k)[0];
+                cum += n;
                 fb[k] = cum / total;
             }
             v.sp = sp;
+            v.wd = cwd;
+            v.wi = cwi;
+            v.wn = cwn;
+            v.nw = rg.size();
             v.a = fa;
             v.b = fb;
             v.setText(sb);
@@ -2170,31 +2211,23 @@ public class MainActivity extends Activity implements ServiceConnection {
             return;
         }
         LyrLine rv = lines[i];
-        if (lyr.ws != null && lyr.ws[i] != null && lyr.ws[i].length == rv.sp.length) {   // tiempos reales de lrc.red
-            long now = svc.pos() + lyrOff;
-            ArgbEvaluator ev2 = new ArgbEvaluator();
-            for (int k = 0; k < rv.sp.length; k++) {
-                float f = (now - lyr.ws[i][k]) / (float) Math.max(90L, lyr.we[i][k] - lyr.ws[i][k]);
-                f = Math.max(0f, Math.min(1f, f));
-                f = f * f * (3f - 2f * f);
-                rv.sp[k].color = (int) ev2.evaluate(f, LYR_DIM, LYR_ON);
+        long now = svc.pos() + lyrOff;
+        float[] fw = new float[rv.nw];
+        if (lyr.ws != null && lyr.ws[i] != null && lyr.ws[i].length == rv.nw) {   // tiempos reales de lrc.red
+            for (int k = 0; k < rv.nw; k++) {
+                fw[k] = Math.max(0f, Math.min(1f, (now - lyr.ws[i][k]) / (float) Math.max(90L, lyr.we[i][k] - lyr.ws[i][k])));
             }
-            rv.invalidate();
-            return;
+        } else {
+            long t0 = lyr.times[i];
+            long span = i + 1 < lyr.times.length ? lyr.times[i + 1] - t0 : 4000;
+            float dur = Math.max(600f, Math.min(span * 0.85f, 7000f));
+            float p = (now - t0) / dur;
+            for (int k = 0; k < rv.nw; k++) {
+                fw[k] = Math.max(0f, Math.min(1f, (p - rv.a[k]) / Math.max(0.0001f, rv.b[k] - rv.a[k])));
+            }
         }
-        long t0 = lyr.times[i];
-        long span = i + 1 < lyr.times.length ? lyr.times[i + 1] - t0 : 4000;
-        float dur = Math.max(600f, Math.min(span * 0.85f, 7000f));
-        float p = (svc.pos() + lyrOff - t0) / dur;
-        LyrLine v = lines[i];
-        ArgbEvaluator ev = new ArgbEvaluator();
-        for (int k = 0; k < v.sp.length; k++) {
-            float f = (p - v.a[k]) / Math.max(0.0001f, v.b[k] - v.a[k]);
-            f = Math.max(0f, Math.min(1f, f));
-            f = f * f * (3f - 2f * f);
-            v.sp[k].color = (int) ev.evaluate(f, LYR_DIM, LYR_ON);
-        }
-        v.invalidate();
+        paintChars(rv.sp, rv.wd, rv.wi, rv.wn, fw);
+        rv.invalidate();
     }
 
     interface Flag { void on(boolean checked); }
