@@ -1878,7 +1878,30 @@ public class MainActivity extends Activity implements ServiceConnection {
         int base = lyr.times == null ? 0xF2FFFFFF : 0x66FFFFFF;
         boolean soft = !force && lyr.times != null && lyrBody.getText().length() > 0;
         lyrBody.setTextColor(base);
-        lyrBody.setText(lyr.lines.length == 0 ? "" : lyr.lines[Math.max(0, Math.min(idx < 0 ? 0 : idx, lyr.lines.length - 1))]);
+        String curLine = lyr.lines.length == 0 ? "" : lyr.lines[Math.max(0, Math.min(idx < 0 ? 0 : idx, lyr.lines.length - 1))];
+        mSp = new LineSpan[0];
+        if (lyr.times != null && idx >= 0 && !curLine.isEmpty() && Store.flag(this, "karaoke", true)) {
+            android.text.SpannableString ss = new android.text.SpannableString(curLine);
+            java.util.regex.Matcher mt = java.util.regex.Pattern.compile("\\S+").matcher(curLine);
+            ArrayList<LineSpan> sps = new ArrayList<>();
+            ArrayList<float[]> ab = new ArrayList<>();
+            while (mt.find()) {
+                LineSpan sp = new LineSpan(LYR_DIM);
+                ss.setSpan(sp, mt.start(), mt.end(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                sps.add(sp);
+                ab.add(new float[]{mt.start() / (float) curLine.length(), mt.end() / (float) curLine.length()});
+            }
+            mSp = sps.toArray(new LineSpan[0]);
+            mA = new float[mSp.length];
+            mB = new float[mSp.length];
+            for (int k = 0; k < mSp.length; k++) {
+                mA[k] = ab.get(k)[0];
+                mB[k] = ab.get(k)[1];
+            }
+            lyrBody.setText(ss);
+        } else {
+            lyrBody.setText(curLine);
+        }
         if (soft) {   // la tarjeta del reproductor: la letra sube suavecito al cambiar de línea
             lyrBody.animate().cancel();
             lyrBody.setAlpha(0.35f);
@@ -1887,6 +1910,58 @@ public class MainActivity extends Activity implements ServiceConnection {
                     .setInterpolator(new DecelerateInterpolator()).start();
         }
         if (lyricsOpen()) renderFull(idx);
+    }
+
+    /* ---------- Línea de letra del reproductor: también palabra por palabra ---------- */
+
+    LineSpan[] mSp = new LineSpan[0];
+    float[] mA = new float[0], mB = new float[0];
+    boolean mRun;
+
+    final Runnable miniFrame = new Runnable() {
+        @Override
+        public void run() {
+            if (!playerOpen() || lyricsOpen() || lyr == null || svc == null) {
+                mRun = false;
+                return;
+            }
+            miniKaraoke();
+            if (svc.isPlaying()) lyrBody.postOnAnimation(this);
+            else lyrBody.postDelayed(this, 150);
+        }
+    };
+
+    void startMini() {
+        if (mRun || mSp.length == 0) return;
+        mRun = true;
+        lyrBody.postOnAnimation(miniFrame);
+    }
+
+    void miniKaraoke() {
+        int i = lyrIdx;
+        if (lyr == null || lyr.times == null || svc == null || mSp.length == 0 || i < 0 || i >= lyr.times.length) return;
+        ArgbEvaluator ev = new ArgbEvaluator();
+        long now = svc.pos() + lyrOff;
+        if (lyr.ws != null && lyr.ws[i] != null && lyr.ws[i].length == mSp.length) {
+            for (int k = 0; k < mSp.length; k++) {
+                float f = (now - lyr.ws[i][k]) / (float) Math.max(90L, lyr.we[i][k] - lyr.ws[i][k]);
+                f = Math.max(0f, Math.min(1f, f));
+                f = f * f * (3f - 2f * f);
+                mSp[k].color = (int) ev.evaluate(f, LYR_DIM, LYR_ON);
+            }
+        } else {
+            long t0 = lyr.times[i];
+            long span = i + 1 < lyr.times.length ? lyr.times[i + 1] - t0 : 4000;
+            float dur = Math.max(600f, Math.min(span * 0.85f, 7000f));
+            float p = (now - t0) / dur;
+            for (int k = 0; k < mSp.length; k++) {
+                float f = (p - mA[k]) / Math.max(0.0001f, mB[k] - mA[k]);
+                f = Math.max(0f, Math.min(1f, f));
+                f = f * f * (3f - 2f * f);
+                mSp[k].color = (int) ev.evaluate(f, LYR_DIM, LYR_ON);
+            }
+        }
+        lyrBody.invalidate();
     }
 
     /* ---------- Letra grande estilo Apple Music ---------- */
@@ -3550,6 +3625,7 @@ public class MainActivity extends Activity implements ServiceConnection {
     void tick() {
         if (svc == null) return;
         if (lyr != null && (playerOpen() || lyricsOpen())) renderLyrics(false);
+        if (lyr != null && playerOpen() && !lyricsOpen()) startMini();
         int d = svc.dur(), p = svc.pos();
         if (mini.getVisibility() == View.VISIBLE) {
             float f = d > 0 ? Math.min(1f, (float) p / d) : 0f;
