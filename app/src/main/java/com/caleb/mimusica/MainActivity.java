@@ -1897,7 +1897,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         lyrBody.setTextColor(base);
         String curLine = lyr.lines.length == 0 ? "" : lyr.lines[Math.max(0, Math.min(idx < 0 ? 0 : idx, lyr.lines.length - 1))];
         mSp = new LineSpan[0];
-        if (lyr.times != null && idx >= 0 && !curLine.isEmpty() && Store.flag(this, "karaoke", true)) {
+        if (lyr.times != null && idx >= 0 && !curLine.isEmpty() && (Store.flag(this, "karaoke", true) || Store.flag(this, "letters", false))) {
             android.text.SpannableString ss = new android.text.SpannableString(curLine);
             java.util.regex.Matcher mt = java.util.regex.Pattern.compile("\\S+").matcher(curLine);
             ArrayList<LineSpan> sps = new ArrayList<>();
@@ -2211,7 +2211,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         if (lyr == null || lyr.times == null || svc == null) return;
         int i = fullIdx;
         if (i < 0 || i >= lines.length) return;
-        if (!Store.flag(this, "karaoke", true)) {
+        if (!(Store.flag(this, "karaoke", true) || Store.flag(this, "letters", false))) {
             for (LineSpan sp : lines[i].sp) sp.color = LYR_ON;
             lines[i].invalidate();
             return;
@@ -2389,7 +2389,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         fill(c3,
                 switchRow("Iluminar palabra por palabra", "Si lo apagas, la línea que suena se ve completa",
                         Store.flag(this, "karaoke", true), c -> Store.setFlag(this, "karaoke", c)),
-                switchRow("Iluminar letra por letra", "El relleno avanza letra por letra dentro de cada palabra",
+                switchRow("Iluminar letra por letra", "El relleno avanza letra por letra dentro de cada palabra (funciona aunque palabra por palabra esté apagado)",
                         Store.flag(this, "letters", false), c -> Store.setFlag(this, "letters", c)),
                 switchRow("Desenfoque", "Apágalo si tu teléfono va lento",
                         Store.flag(this, "blur", true), c -> {
