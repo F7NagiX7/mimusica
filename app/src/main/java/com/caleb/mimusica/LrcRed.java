@@ -234,6 +234,13 @@ final class LrcRed {
             boolean any = false;
             for (int i = 0; i < lines.size(); i++) {
                 Line l = lines.get(i);
+                // si los tiempos de las palabras vienen relativos al inicio de la línea, se pasan a absolutos
+                if (l.timed && !l.w.isEmpty() && l.begin > 1500 && l.w.get(0)[0] < l.begin - 1000) {
+                    for (long[] x : l.w) {
+                        x[0] += l.begin;
+                        x[1] += l.begin;
+                    }
+                }
                 lrc.append(stamp(l.begin)).append(l.text).append('\n');
                 if (i > 0) words.append('\n');
                 if (l.timed && !l.w.isEmpty()) {

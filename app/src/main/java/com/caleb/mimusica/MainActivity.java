@@ -121,6 +121,13 @@ public class MainActivity extends Activity implements ServiceConnection {
     }
     static final int LYR_DIM = 0x66FFFFFF, LYR_ON = 0xFFFFFFFF;
 
+    /** Los tiempos por palabra solo se usan si caen donde suena esa línea; si no, se cae al cálculo normal. */
+    boolean realOk(int i, long now) {
+        if (lyr == null || lyr.ws == null || i < 0 || i >= lyr.ws.length || lyr.ws[i] == null) return false;
+        long[] a = lyr.ws[i], b = lyr.we[i];
+        return a.length > 0 && now >= a[0] - 2500 && now <= b[b.length - 1] + 8000;
+    }
+
     /** Pinta letra por letra: fw[k] (0..1) es cuánto de la palabra k ya sonó; cada letra se enciende en su turno. */
     static void paintChars(LineSpan[] sp, int[] wd, int[] wi, int[] wn, float[] fw, boolean letters) {
         ArgbEvaluator ev = new ArgbEvaluator();
@@ -1970,7 +1977,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         if (lyr == null || lyr.times == null || svc == null || mSp.length == 0 || i < 0 || i >= lyr.times.length) return;
         long now = svc.pos() + lyrOff;
         float[] fw = new float[mNw];
-        if (lyr.ws != null && lyr.ws[i] != null && lyr.ws[i].length == mNw) {
+        if (realOk(i, now) && lyr.ws[i].length == mNw) {
             for (int k = 0; k < mNw; k++) {
                 fw[k] = Math.max(0f, Math.min(1f, (now - lyr.ws[i][k]) / (float) Math.max(90L, lyr.we[i][k] - lyr.ws[i][k])));
             }
@@ -2212,7 +2219,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         LyrLine rv = lines[i];
         long now = svc.pos() + lyrOff;
         float[] fw = new float[rv.nw];
-        if (lyr.ws != null && lyr.ws[i] != null && lyr.ws[i].length == rv.nw) {   // tiempos reales de lrc.red
+        if (realOk(i, now) && lyr.ws[i].length == rv.nw) {   // tiempos reales de lrc.red
             for (int k = 0; k < rv.nw; k++) {
                 fw[k] = Math.max(0f, Math.min(1f, (now - lyr.ws[i][k]) / (float) Math.max(90L, lyr.we[i][k] - lyr.ws[i][k])));
             }
