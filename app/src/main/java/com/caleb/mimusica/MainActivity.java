@@ -683,7 +683,6 @@ public class MainActivity extends Activity implements ServiceConnection {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         Fonts.load(this);
-        LrcRed.contact = Store.str(this, "lrcmail", "");
         winFade = new Fade(tint, C_BG, 0.6f);
         playerFade = new Fade(tint, C_BG, 0.65f);
         lyrFade = new Fade(tint, C_BG, 1f);
@@ -2398,25 +2397,6 @@ public class MainActivity extends Activity implements ServiceConnection {
                                 else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                             }
                         }),
-                valueRow("Correo para lrc.red", Store.str(this, "lrcmail", "").isEmpty() ? "Sin configurar (lo pide lrc.red para identificar la app)" : Store.str(this, "lrcmail", ""), () -> {
-                    final EditText em = new EditText(this);
-                    em.setHint("tucorreo@ejemplo.com");
-                    em.setSingleLine(true);
-                    em.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
-                    em.setText(Store.str(this, "lrcmail", ""));
-                    new android.app.AlertDialog.Builder(this)
-                            .setTitle("Correo de contacto")
-                            .setMessage("lrc.red pide que cada app se identifique con un correo. Solo se envía en el encabezado de las búsquedas de letras.")
-                            .setView(em)
-                            .setPositiveButton("Guardar", (dg, w) -> {
-                                String v = em.getText().toString().trim();
-                                Store.setStr(this, "lrcmail", v);
-                                LrcRed.contact = v;
-                                Toast.makeText(this, "Guardado", Toast.LENGTH_SHORT).show();
-                            })
-                            .setNegativeButton("Cancelar", null)
-                            .show();
-                }),
                 valueRow("Tamaño de la letra", sizes[Store.num(this, "lyrsz", 1)], () -> {
                     d.dismiss();
                     choice("Tamaño de la letra", sizes, Store.num(this, "lyrsz", 1), w -> {
