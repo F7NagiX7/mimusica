@@ -2388,9 +2388,15 @@ public class MainActivity extends Activity implements ServiceConnection {
         final String[] sizes = {"Pequeña", "Normal", "Grande"};
         fill(c3,
                 switchRow("Iluminar palabra por palabra", "Si lo apagas, la línea que suena se ve completa",
-                        Store.flag(this, "karaoke", true), c -> Store.setFlag(this, "karaoke", c)),
+                        Store.flag(this, "karaoke", true), c -> {
+                            Store.setFlag(this, "karaoke", c);
+                            if (lyr != null) renderLyrics(true);
+                        }),
                 switchRow("Iluminar letra por letra", "El relleno avanza letra por letra dentro de cada palabra (funciona aunque palabra por palabra esté apagado)",
-                        Store.flag(this, "letters", false), c -> Store.setFlag(this, "letters", c)),
+                        Store.flag(this, "letters", false), c -> {
+                            Store.setFlag(this, "letters", c);
+                            if (lyr != null) renderLyrics(true);
+                        }),
                 switchRow("Desenfoque", "Apágalo si tu teléfono va lento",
                         Store.flag(this, "blur", true), c -> {
                             Store.setFlag(this, "blur", c);
