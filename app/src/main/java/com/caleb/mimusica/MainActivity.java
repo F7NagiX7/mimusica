@@ -2106,17 +2106,17 @@ public class MainActivity extends Activity implements ServiceConnection {
             float cum = 0;
             int ci = 0;
             for (int k = 0; k < rg.size(); k++) {
-                int n = rg.get(k)[1] - rg.get(k)[0];
-                for (int j = 0; j < n; j++) {
+                int wl = rg.get(k)[1] - rg.get(k)[0];
+                for (int j = 0; j < wl; j++) {
                     sp[ci] = new LineSpan(LYR_ON);
                     sb.setSpan(sp[ci], rg.get(k)[0] + j, rg.get(k)[0] + j + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     cwd[ci] = k;
                     cwi[ci] = j;
-                    cwn[ci] = n;
+                    cwn[ci] = wl;
                     ci++;
                 }
                 fa[k] = cum / total;
-                cum += n;
+                cum += wl;
                 fb[k] = cum / total;
             }
             v.sp = sp;
