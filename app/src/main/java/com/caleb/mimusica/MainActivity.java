@@ -122,10 +122,10 @@ public class MainActivity extends Activity implements ServiceConnection {
     static final int LYR_DIM = 0x66FFFFFF, LYR_ON = 0xFFFFFFFF;
 
     /** Pinta letra por letra: fw[k] (0..1) es cuánto de la palabra k ya sonó; cada letra se enciende en su turno. */
-    static void paintChars(LineSpan[] sp, int[] wd, int[] wi, int[] wn, float[] fw) {
+    static void paintChars(LineSpan[] sp, int[] wd, int[] wi, int[] wn, float[] fw, boolean letters) {
         ArgbEvaluator ev = new ArgbEvaluator();
         for (int c = 0; c < sp.length; c++) {
-            float f = fw[wd[c]] * wn[c] - wi[c];
+            float f = letters ? fw[wd[c]] * wn[c] - wi[c] : fw[wd[c]];
             f = Math.max(0f, Math.min(1f, f));
             f = f * f * (3f - 2f * f);
             sp[c].color = f <= 0f ? LYR_DIM : f >= 1f ? LYR_ON : (int) ev.evaluate(f, LYR_DIM, LYR_ON);
@@ -1984,7 +1984,7 @@ public class MainActivity extends Activity implements ServiceConnection {
                 fw[k] = Math.max(0f, Math.min(1f, (p - mA[k]) / Math.max(0.0001f, mB[k] - mA[k])));
             }
         }
-        paintChars(mSp, mWd, mWi, mWn, fw);
+        paintChars(mSp, mWd, mWi, mWn, fw, Store.flag(this, "letters", false));
         lyrBody.invalidate();
     }
 
@@ -2226,7 +2226,7 @@ public class MainActivity extends Activity implements ServiceConnection {
                 fw[k] = Math.max(0f, Math.min(1f, (p - rv.a[k]) / Math.max(0.0001f, rv.b[k] - rv.a[k])));
             }
         }
-        paintChars(rv.sp, rv.wd, rv.wi, rv.wn, fw);
+        paintChars(rv.sp, rv.wd, rv.wi, rv.wn, fw, Store.flag(this, "letters", false));
         rv.invalidate();
     }
 
@@ -2383,6 +2383,8 @@ public class MainActivity extends Activity implements ServiceConnection {
         fill(c3,
                 switchRow("Iluminar palabra por palabra", "Si lo apagas, la línea que suena se ve completa",
                         Store.flag(this, "karaoke", true), c -> Store.setFlag(this, "karaoke", c)),
+                switchRow("Iluminar letra por letra", "El relleno avanza letra por letra dentro de cada palabra",
+                        Store.flag(this, "letters", false), c -> Store.setFlag(this, "letters", c)),
                 switchRow("Desenfoque", "Apágalo si tu teléfono va lento",
                         Store.flag(this, "blur", true), c -> {
                             Store.setFlag(this, "blur", c);
