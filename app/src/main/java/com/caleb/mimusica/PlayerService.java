@@ -120,9 +120,38 @@ public class PlayerService extends Service
         @Override
         public void run() {
             savePos();
+            countStats();
             if (isPlaying()) h.postDelayed(this, 3000);
         }
     };
+
+    private long statId = -1, statAcc, statLast;
+    private boolean statCounted;
+
+    /** Suma el tiempo que se lleva escuchando; a los 30 s seguidos de una canción cuenta como una reproducción. */
+    private void countStats() {
+        if (!isPlaying()) {
+            statLast = 0;
+            return;
+        }
+        Track t = current();
+        if (t == null) return;
+        long now = android.os.SystemClock.elapsedRealtime();
+        long d = statLast > 0 ? Math.min(now - statLast, 4000) : 0;
+        statLast = now;
+        if (t.id != statId) {
+            statId = t.id;
+            statAcc = 0;
+            statCounted = false;
+        }
+        statAcc += d;
+        int plays = 0;
+        if (!statCounted && statAcc >= 30000) {
+            statCounted = true;
+            plays = 1;
+        }
+        Stats.add(this, t, d, plays);
+    }
     private BroadcastReceiver volRx;
 
     /** Audífonos o bocina Bluetooth desconectados: muchos teléfonos no avisan con ACTION_AUDIO_BECOMING_NOISY, esto sí. */

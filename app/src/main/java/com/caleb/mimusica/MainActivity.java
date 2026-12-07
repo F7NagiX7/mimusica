@@ -2332,6 +2332,106 @@ public class MainActivity extends Activity implements ServiceConnection {
 
     interface Flag2 { void on(int which); }
 
+    /** Estadísticas de uso en pantalla completa. */
+    void showStats() {
+        final android.app.Dialog d = new android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar);
+        if (d.getWindow() != null) d.getWindow().setWindowAnimations(R.style.PageAnim);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackgroundColor(0xFF0E0F12);
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(8), dp(34), dp(16), dp(6));
+        ImageButton back = ib(R.drawable.ic_down, C_TXT);
+        back.setRotation(90f);
+        back.setOnClickListener(v -> {
+            d.dismiss();
+            reopenSettings();
+        });
+        bar.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        TextView title = tv("Estadísticas", 24, C_TXT, true);
+        title.setPadding(dp(8), 0, 0, 0);
+        bar.addView(title);
+        page.addView(bar);
+
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(0, dp(4), 0, dp(40));
+
+        long tot = Stats.total(this);
+        if (tot < 1000) {
+            TextView e = tv("Todavía no hay datos.\nEscucha música un rato y vuelve aquí.", 15, C_MUT, false);
+            e.setPadding(dp(32), dp(24), dp(32), 0);
+            list.addView(e);
+        } else {
+            list.addView(sectionTitle("RESUMEN"));
+            LinearLayout c0 = settingsCard();
+            fill(c0, statRow("Tiempo escuchado", Stats.time(tot)),
+                    statRow("Reproducciones", String.valueOf(Stats.plays(this))));
+            list.addView(c0);
+
+            ArrayList<Stats.Row> songs = Stats.topSongs(this, 10);
+            list.addView(sectionTitle("CANCIONES MÁS ESCUCHADAS"));
+            LinearLayout c1 = settingsCard();
+            View[] sr = new View[songs.size()];
+            for (int i = 0; i < sr.length; i++) {
+                Stats.Row r = songs.get(i);
+                sr[i] = statRow((i + 1) + ".  " + r.name, (r.sub.isEmpty() ? "" : r.sub + " · ") + r.plays + (r.plays == 1 ? " vez" : " veces") + " · " + Stats.time(r.ms));
+            }
+            fill(c1, sr);
+            list.addView(c1);
+
+            ArrayList<Stats.Row> arts = Stats.topArtists(this, 10);
+            list.addView(sectionTitle("ARTISTAS MÁS ESCUCHADOS"));
+            LinearLayout c2 = settingsCard();
+            View[] ar = new View[arts.size()];
+            for (int i = 0; i < ar.length; i++) {
+                Stats.Row r = arts.get(i);
+                ar[i] = statRow((i + 1) + ".  " + r.name, Stats.time(r.ms));
+            }
+            fill(c2, ar);
+            list.addView(c2);
+
+            list.addView(sectionTitle("DATOS"));
+            LinearLayout c3 = settingsCard();
+            fill(c3, valueRow("Borrar estadísticas", "Vuelve todo a cero", () ->
+                    new android.app.AlertDialog.Builder(this)
+                            .setTitle("¿Borrar las estadísticas?")
+                            .setMessage("Se pierde el historial de escucha. Tus canciones y letras no se tocan.")
+                            .setPositiveButton("Borrar", (dg, w) -> {
+                                Stats.clear(this);
+                                d.dismiss();
+                                showStats();
+                            })
+                            .setNegativeButton("Cancelar", null)
+                            .show()));
+            list.addView(c3);
+        }
+        ScrollView sv = new ScrollView(this);
+        sv.addView(list);
+        page.addView(sv, new LinearLayout.LayoutParams(MATCH, 0, 1f));
+        d.setContentView(page);
+        d.show();
+    }
+
+    View statRow(String label, String value) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(dp(20), dp(12), dp(20), dp(12));
+        LinearLayout tx = new LinearLayout(this);
+        tx.setOrientation(LinearLayout.VERTICAL);
+        TextView a = tv(label, 16, 0xFFE8E8EC, false);
+        a.setSingleLine(true);
+        a.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        tx.addView(a);
+        TextView b = tv(value, 13, C_MUT, false);
+        b.setSingleLine(true);
+        b.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        tx.addView(b);
+        r.addView(tx, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        return r;
+    }
+
     /** Ajustes de la app, en pantalla completa y por categorías. */
     void showSettings() {
         final android.app.Dialog d = new android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar);
@@ -2355,6 +2455,15 @@ public class MainActivity extends Activity implements ServiceConnection {
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         list.setPadding(0, dp(4), 0, dp(40));
+
+        // ---- Estadísticas
+        list.addView(sectionTitle("ESTADÍSTICAS"));
+        LinearLayout cs = settingsCard();
+        fill(cs, valueRow("Estadísticas de uso", "Tu tiempo de escucha y lo más escuchado (solo dentro de la app)", () -> {
+            d.dismiss();
+            showStats();
+        }));
+        list.addView(cs);
 
         // ---- Sonido
         list.addView(sectionTitle("SONIDO"));
