@@ -121,6 +121,7 @@ public class PlayerService extends Service
         public void run() {
             savePos();
             countStats();
+            pushWidget();
             if (isPlaying()) h.postDelayed(this, 3000);
         }
     };
@@ -238,6 +239,7 @@ public class PlayerService extends Service
 
     @Override
     public void onDestroy() {
+        MiWidget.push(this, null, false, 0, 0, null);
         norm.release();
         normEx.shutdownNow();
         savePos();
@@ -783,7 +785,12 @@ public class PlayerService extends Service
         if (mp != null && prepared && t != null) applyNorm(mp, t);
     }
 
+    private void pushWidget() {
+        MiWidget.push(this, current(), isPlaying(), pos(), dur(), art);
+    }
+
     private void afterChange() {
+        pushWidget();
         sessionState();
         if (idx >= 0 && !quiet) nm.notify(NID, buildNotification());
         if (onChange != null) onChange.run();
@@ -802,6 +809,7 @@ public class PlayerService extends Service
             mb.putBitmap(MediaMetadata.METADATA_KEY_ART, art);
         }
         session.setMetadata(mb.build());
+        pushWidget();
     }
 
     private void sessionState() {
