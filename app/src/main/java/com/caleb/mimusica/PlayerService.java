@@ -241,7 +241,7 @@ public class PlayerService extends Service
 
     @Override
     public void onDestroy() {
-        MiWidget.push(this, null, false, 0, 0, null);
+        MiWidget.push(this, null, false, false, false, null);
         norm.release();
         normEx.shutdownNow();
         savePos();
@@ -788,7 +788,8 @@ public class PlayerService extends Service
     }
 
     private void pushWidget() {
-        MiWidget.push(this, current(), isPlaying(), pos(), dur(), art);
+        Track wt = current();
+        MiWidget.push(this, wt, isPlaying(), wt != null && Store.isFav(this, wt.id), shuffle, art);
     }
 
     private void afterChange() {
