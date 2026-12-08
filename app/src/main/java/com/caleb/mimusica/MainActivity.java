@@ -438,120 +438,104 @@ public class MainActivity extends Activity implements ServiceConnection {
         return 0xFF000000 | ((int) (ar + (br - ar) * t) << 16) | ((int) (ag + (bg - ag) * t) << 8) | (int) (ab + (bb - ab) * t);
     }
 
-    /** Colores dominantes de la carátula (histograma de tono ponderado por saturación), sin estridencias. */
-    static int[] dominant(Bitmap src) {
-        Bitmap s = Bitmap.createScaledBitmap(src, 16, 16, true);
-        int[] px = new int[256];
-        s.getPixels(px, 0, 16, 0, 0, 16, 16);
+    /** Hasta 4 colores de la carátula: histograma de tono (peso = saturación·brillo), tonos distintos, ajustados. */
+    static int[] palette4(Bitmap src) {
+        Bitmap s = Bitmap.createScaledBitmap(src, 24, 24, true);
+        int[] px = new int[576];
+        s.getPixels(px, 0, 24, 0, 0, 24, 24);
         double[][] acc = new double[12][4];
         float[] hsv = new float[3];
         long ar = 0, ag = 0, ab = 0;
         for (int p : px) {
             ar += (p >> 16) & 255; ag += (p >> 8) & 255; ab += p & 255;
             Color.colorToHSV(p, hsv);
-            double w = hsv[1] * hsv[2] + 0.02;
+            double w = hsv[1] * hsv[2] + 0.03;
             int bin = Math.min(11, (int) (hsv[0] / 30f));
             acc[bin][0] += w;
             acc[bin][1] += w * ((p >> 16) & 255);
             acc[bin][2] += w * ((p >> 8) & 255);
             acc[bin][3] += w * (p & 255);
         }
-        int avg = 0xFF000000 | ((int) (ar / 256) << 16) | ((int) (ag / 256) << 8) | (int) (ab / 256);
-        int b1 = 0;
-        for (int i = 1; i < 12; i++) if (acc[i][0] > acc[b1][0]) b1 = i;
-        int b2 = -1;
-        for (int i = 0; i < 12; i++) {
-            int d = Math.min(Math.abs(i - b1), 12 - Math.abs(i - b1));
-            if (d >= 2 && (b2 < 0 || acc[i][0] > acc[b2][0])) b2 = i;
+        int avg = 0xFF000000 | ((int) (ar / 576) << 16) | ((int) (ag / 576) << 8) | (int) (ab / 576);
+        boolean[] used = new boolean[12];
+        int[] out = new int[4];
+        int n = 0;
+        double top = 0;
+        for (int round = 0; round < 4 && n < 4; round++) {
+            int best = -1;
+            for (int i = 0; i < 12; i++) {
+                if (used[i] || acc[i][0] <= 0) continue;
+                boolean near = false;
+                for (int j = 0; j < 12; j++) if (used[j]) {
+                    int d = Math.min(Math.abs(i - j), 12 - Math.abs(i - j));
+                    if (d < 2) near = true;
+                }
+                if (near) continue;
+                if (best < 0 || acc[i][0] > acc[best][0]) best = i;
+            }
+            if (best < 0 || (n > 0 && acc[best][0] < top * 0.06)) break;
+            if (n == 0) top = acc[best][0];
+            used[best] = true;
+            out[n++] = 0xFF000000 | ((int) (acc[best][1] / acc[best][0]) << 16) | ((int) (acc[best][2] / acc[best][0]) << 8) | (int) (acc[best][3] / acc[best][0]);
         }
-        int c1 = binColor(acc[b1], avg);
-        int c2 = (b2 >= 0 && acc[b2][0] > acc[b1][0] * 0.25) ? binColor(acc[b2], avg) : c1;
-        return new int[]{tame(c1), tame(c2)};
-    }
-
-    static int binColor(double[] a, int fallback) {
-        if (a[0] <= 0) return fallback;
-        return 0xFF000000 | ((int) (a[1] / a[0]) << 16) | ((int) (a[2] / a[0]) << 8) | (int) (a[3] / a[0]);
-    }
-
-    /** Limita saturación y brillo para que el degradado se vea natural. */
-    static int tame(int c) {
-        float[] hsv = new float[3];
-        Color.colorToHSV(c, hsv);
-        hsv[1] = Math.min(hsv[1], 0.65f);
-        hsv[2] = Math.max(0.45f, Math.min(hsv[2], 0.85f));
-        return Color.HSVToColor(hsv);
+        if (n == 0) { out[0] = avg; n = 1; }
+        int k = 0;
+        while (n < 4) {          // faltan colores: se derivan de los propios de la carátula
+            Color.colorToHSV(out[k % n], hsv);
+            hsv[0] = (hsv[0] + 24f * (k / n + 1) * ((k & 1) == 0 ? 1 : -1) + 360f) % 360f;
+            hsv[2] = Math.max(0.3f, Math.min(0.9f, hsv[2] + ((k & 1) == 0 ? 0.1f : -0.1f)));
+            out[n++] = Color.HSVToColor(hsv);
+            k++;
+        }
+        for (int i = 0; i < 4; i++) {
+            Color.colorToHSV(out[i], hsv);
+            hsv[1] = Math.min(1f, hsv[1] * 1.35f);
+            hsv[2] = Math.max(0.42f, Math.min(hsv[2], 0.80f));
+            out[i] = Color.HSVToColor(hsv);
+        }
+        return out;
     }
 
     /**
-     * Compone el fondo en un bitmap diminuto (se estira con filtro, así que ya sale suave):
-     * campo de color → carátula con desenfoque que crece hacia abajo → degradado de colores dominantes → velo oscuro.
+     * Fondo de malla: 4 manchas radiales de los colores de la carátula sobre una base oscura,
+     * muy desenfocadas, con un velo negro que crece hacia abajo. Se hace en un bitmap pequeño
+     * (se estira con filtro), así que sale suave y barato incluso sin RenderEffect.
      */
     static Bitmap composeBg(Bitmap cover, int W, int H, float hf) {
-        int ch = Math.max(8, Math.round(H * hf));          // alto de la portada (hero)
-        int hs = Math.min(H, Math.round(ch * 1.45f));       // alto de las capas desenfocadas
-        /* campo de color: la carátula entera hecha 12x12 y estirada */
-        Bitmap f12 = Bitmap.createScaledBitmap(cover, 6, 6, true);
-        Bitmap fb = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
-        android.graphics.Paint fp = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
-        android.graphics.ColorMatrix cm = new android.graphics.ColorMatrix();
-        cm.setSaturation(1.4f);
-        fp.setColorFilter(new android.graphics.ColorMatrixColorFilter(cm));
-        new android.graphics.Canvas(fb).drawBitmap(f12, new android.graphics.Rect(0, 0, 6, 6), new android.graphics.Rect(0, 0, W, H), fp);
-        int[] field = new int[W * H];
-        fb.getPixels(field, 0, W, 0, 0, W, H);
-        for (int k = 0; k < 2; k++) { boxBlur(field, W, H, 7, true); boxBlur(field, W, H, 7, false); }
-        /* capa 0: la carátula recortada al centro, como la ve el hero, y reflejada hacia abajo */
-        int cw = cover.getWidth(), chh = cover.getHeight();
-        float sc = Math.max(W / (float) cw, ch / (float) chh);
-        int rw = Math.max(1, Math.round(W / sc)), rh = Math.max(1, Math.round(ch / sc));
-        int rx = Math.max(0, (cw - rw) / 2), ry = Math.max(0, (chh - rh) / 2);
-        Bitmap cr = Bitmap.createBitmap(W, ch, Bitmap.Config.ARGB_8888);
-        new android.graphics.Canvas(cr).drawBitmap(cover, new android.graphics.Rect(rx, ry, Math.min(cw, rx + rw), Math.min(chh, ry + rh)),
-                new android.graphics.Rect(0, 0, W, ch), fp = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
-        int[] crp = new int[W * ch];
-        cr.getPixels(crp, 0, W, 0, 0, W, ch);
-        int[][] L = new int[4][W * hs];
-        for (int y = 0; y < hs; y++) {
-            int sy = y < ch ? y : Math.max(0, 2 * ch - 1 - y);
-            System.arraycopy(crp, sy * W, L[0], y * W, W);
-        }
-        int[] rad = {0, 2, 5, 9};
-        for (int k = 1; k < 4; k++) {
-            System.arraycopy(L[k - 1], 0, L[k], 0, W * hs);
-            boxBlur(L[k], W, hs, rad[k], true);
-            boxBlur(L[k], W, hs, rad[k], false);
-            if (k > 1) { boxBlur(L[k], W, hs, rad[k], true); boxBlur(L[k], W, hs, rad[k], false); }
-        }
-        int[] dom = dominant(cover);
-        int c1 = dom[0], c2 = dom[1];
-        int[] out = new int[W * H];
+        int[] pal = palette4(cover);
+        float[] hsv = new float[3];
+        Color.colorToHSV(pal[0], hsv);
+        hsv[2] = 0.20f;
+        int base = Color.HSVToColor(hsv);
+        float[][] anc = {{0.20f, 0.25f}, {0.80f, 0.20f}, {0.75f, 0.80f}, {0.25f, 0.75f}};
+        float rad = Math.max(W, H) * 0.62f;
+        int[] px = new int[W * H];
         for (int y = 0; y < H; y++) {
-            float yf = y / (float) H;
-            float u = smooth((y / (float) ch - 0.40f) / 0.70f) * 3f;
-            int i0 = Math.min(2, (int) u);
-            float fr = u - i0;
-            float a = y <= ch ? 1f : 1f - smooth((y - ch) / (0.22f * ch));
-            int ly = Math.min(y, hs - 1);
-            float g1 = 0.38f * smooth((yf - 0.42f) / 0.30f);
-            float g2 = 0.45f * smooth((yf - 0.65f) / 0.35f);
-            float dk = 0.07f * smooth((yf - 0.50f) / 0.50f);
             for (int x = 0; x < W; x++) {
-                int base = field[y * W + x];
-                int px = base;
-                if (a > 0.001f) {
-                    int p = mix(L[i0][ly * W + x], L[i0 + 1][ly * W + x], fr);
-                    px = mix(base, p, a);
+                int c = base;
+                for (int i = 0; i < 4; i++) {
+                    float dx = x - anc[i][0] * W, dy = y - anc[i][1] * H;
+                    float d = (float) Math.sqrt(dx * dx + dy * dy) / rad;
+                    if (d >= 1f) continue;
+                    c = mix(c, pal[i], 0.85f * (1f - d));
                 }
-                float xf = x / (float) W;
-                px = mix(px, c1, g1 * (1f - 0.3f * xf));
-                px = mix(px, c2, g2 * (0.7f + 0.3f * xf));
-                px = mix(px, 0xFF000000, dk);
-                out[y * W + x] = px;
+                px[y * W + x] = c;
+            }
+        }
+        for (int k = 0; k < 3; k++) { boxBlur(px, W, H, 4, true); boxBlur(px, W, H, 4, false); }
+        java.util.Random rnd = new java.util.Random(7);
+        for (int y = 0; y < H; y++) {
+            float sc = 0.10f + 0.28f * (y / (float) (H - 1));
+            for (int x = 0; x < W; x++) {
+                int c = mix(px[y * W + x], 0xFF000000, sc);
+                int r = Math.max(0, Math.min(255, ((c >> 16) & 255) + rnd.nextInt(3) - 1));
+                int g = Math.max(0, Math.min(255, ((c >> 8) & 255) + rnd.nextInt(3) - 1));
+                int b = Math.max(0, Math.min(255, (c & 255) + rnd.nextInt(3) - 1));
+                px[y * W + x] = 0xFF000000 | (r << 16) | (g << 8) | b;
             }
         }
         Bitmap res = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
-        res.setPixels(out, 0, W, 0, 0, W, H);
+        res.setPixels(px, 0, W, 0, 0, W, H);
         return res;
     }
 
