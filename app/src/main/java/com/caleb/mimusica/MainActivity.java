@@ -479,7 +479,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         float[] hsv = new float[3];
         Color.colorToHSV(c, hsv);
         hsv[1] = Math.min(hsv[1], 0.65f);
-        hsv[2] = Math.max(0.35f, Math.min(hsv[2], 0.75f));
+        hsv[2] = Math.max(0.45f, Math.min(hsv[2], 0.85f));
         return Color.HSVToColor(hsv);
     }
 
@@ -491,17 +491,16 @@ public class MainActivity extends Activity implements ServiceConnection {
         int ch = Math.max(8, Math.round(H * hf));          // alto de la portada (hero)
         int hs = Math.min(H, Math.round(ch * 1.45f));       // alto de las capas desenfocadas
         /* campo de color: la carátula entera hecha 12x12 y estirada */
-        Bitmap f12 = Bitmap.createScaledBitmap(cover, 12, 12, true);
+        Bitmap f12 = Bitmap.createScaledBitmap(cover, 6, 6, true);
         Bitmap fb = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
         android.graphics.Paint fp = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
         android.graphics.ColorMatrix cm = new android.graphics.ColorMatrix();
-        cm.setSaturation(1.25f);
+        cm.setSaturation(1.4f);
         fp.setColorFilter(new android.graphics.ColorMatrixColorFilter(cm));
-        new android.graphics.Canvas(fb).drawBitmap(f12, new android.graphics.Rect(0, 0, 12, 12), new android.graphics.Rect(0, 0, W, H), fp);
+        new android.graphics.Canvas(fb).drawBitmap(f12, new android.graphics.Rect(0, 0, 6, 6), new android.graphics.Rect(0, 0, W, H), fp);
         int[] field = new int[W * H];
         fb.getPixels(field, 0, W, 0, 0, W, H);
-        boxBlur(field, W, H, 3, true);
-        boxBlur(field, W, H, 3, false);
+        for (int k = 0; k < 2; k++) { boxBlur(field, W, H, 7, true); boxBlur(field, W, H, 7, false); }
         /* capa 0: la carátula recortada al centro, como la ve el hero, y reflejada hacia abajo */
         int cw = cover.getWidth(), chh = cover.getHeight();
         float sc = Math.max(W / (float) cw, ch / (float) chh);
@@ -517,7 +516,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             int sy = y < ch ? y : Math.max(0, 2 * ch - 1 - y);
             System.arraycopy(crp, sy * W, L[0], y * W, W);
         }
-        int[] rad = {0, 2, 3, 5};
+        int[] rad = {0, 2, 5, 9};
         for (int k = 1; k < 4; k++) {
             System.arraycopy(L[k - 1], 0, L[k], 0, W * hs);
             boxBlur(L[k], W, hs, rad[k], true);
@@ -529,14 +528,14 @@ public class MainActivity extends Activity implements ServiceConnection {
         int[] out = new int[W * H];
         for (int y = 0; y < H; y++) {
             float yf = y / (float) H;
-            float u = smooth((y / (float) ch - 0.30f) / 0.75f) * 3f;
+            float u = smooth((y / (float) ch - 0.40f) / 0.70f) * 3f;
             int i0 = Math.min(2, (int) u);
             float fr = u - i0;
-            float a = y <= ch ? 1f : 1f - smooth((y - ch) / (0.35f * ch));
+            float a = y <= ch ? 1f : 1f - smooth((y - ch) / (0.22f * ch));
             int ly = Math.min(y, hs - 1);
             float g1 = 0.38f * smooth((yf - 0.42f) / 0.30f);
             float g2 = 0.45f * smooth((yf - 0.65f) / 0.35f);
-            float dk = 0.20f * smooth((yf - 0.50f) / 0.50f);
+            float dk = 0.07f * smooth((yf - 0.50f) / 0.50f);
             for (int x = 0; x < W; x++) {
                 int base = field[y * W + x];
                 int px = base;
