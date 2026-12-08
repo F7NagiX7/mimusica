@@ -352,24 +352,43 @@ public class MainActivity extends Activity implements ServiceConnection {
     /** Imagen cuyo borde de abajo se desvanece (deja ver el fondo desenfocado de atrás). */
     class FadeImage extends ImageView {
         final android.graphics.Paint fp = new android.graphics.Paint();
+        final android.graphics.Paint topP = new android.graphics.Paint();
+        float topH;
         FadeImage(Context c) {
             super(c);
             fp.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT));
         }
         @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
             super.onSizeChanged(w, h, ow, oh);
+            topH = Math.min(h * 0.2f, dp(110));
+            topP.setShader(new android.graphics.LinearGradient(0, 0, 0, topH, 0x61000000, 0x00000000, android.graphics.Shader.TileMode.CLAMP));
             fp.setShader(new android.graphics.LinearGradient(0, h * 0.58f, 0, h,
                     0x00000000, 0xFF000000, android.graphics.Shader.TileMode.CLAMP));
         }
         @Override protected void onDraw(android.graphics.Canvas c) {
             int n = c.saveLayer(0, 0, getWidth(), getHeight(), null);
             super.onDraw(c);
+            c.drawRect(0, 0, getWidth(), topH, topP);          // velo suave arriba para que se lea la barra de estado
             c.drawRect(0, 0, getWidth(), getHeight(), fp);
             c.restoreToCount(n);
         }
+        Bitmap cropSrc, cropOut;
+        /** Quita el borde (blanco / esquinas redondeadas que traen algunas carátulas): el ~7 % de cada lado, como el recorte de BitChord. */
+        Bitmap trimmed(Bitmap b) {
+            if (b == null || b.isRecycled() || b.getWidth() < 64 || b.getHeight() < 64) return b;
+            if (b == cropSrc && cropOut != null && !cropOut.isRecycled()) return cropOut;
+            try {
+                int dx = Math.round(b.getWidth() * 0.07f), dy = Math.round(b.getHeight() * 0.07f);
+                Bitmap c = Bitmap.createBitmap(b, dx, dy, b.getWidth() - 2 * dx, b.getHeight() - 2 * dy);
+                cropSrc = b;
+                cropOut = c;
+                return c;
+            } catch (Throwable e) { return b; }
+        }
         @Override public void setImageBitmap(Bitmap b) {
-            super.setImageBitmap(b);
-            setBlur(b);
+            Bitmap t = trimmed(b);
+            super.setImageBitmap(t);
+            setBlur(t);
         }
         @Override public void setImageResource(int r) {
             super.setImageResource(r);
