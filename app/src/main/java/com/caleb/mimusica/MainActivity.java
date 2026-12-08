@@ -3,7 +3,6 @@ package com.caleb.mimusica;
 import android.Manifest;
 import android.animation.ArgbEvaluator;
 import android.animation.ValueAnimator;
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Context;
@@ -66,7 +65,7 @@ import java.util.Random;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-public class MainActivity extends Activity implements ServiceConnection {
+public class MainActivity extends androidx.activity.ComponentActivity implements ServiceConnection {
 
     static final int C_BG = 0xFF0C0C0E, C_PANEL = 0xFF17181C, C_CARD = 0xFF1C1D22, C_CHIP = 0xFF1F2025,
             C_TXT = 0xFFFFFFFF, C_MUT = 0xFF9A9CA5, C_ACC = 0xFF1ED760;
@@ -380,6 +379,8 @@ public class MainActivity extends Activity implements ServiceConnection {
     /* ===== Fondo del reproductor: desenfoque gaussiano + progresivo + degradado dinámico + superposición ===== */
     final ExecutorService blurEx = Executors.newSingleThreadExecutor();
     int blurTok = 0, heroPx = 0;
+    View meshView;
+    boolean meshOk;
     Bitmap blurSrc;
     android.graphics.drawable.Drawable blurDraw, bgShown;
 
@@ -387,6 +388,34 @@ public class MainActivity extends Activity implements ServiceConnection {
         if (Looper.myLooper() != Looper.getMainLooper()) { h.post(() -> setBlur(b)); return; }
         if (player == null) return;
         final int tok = ++blurTok;
+        if (meshOk) {
+            if (b == null || b.isRecycled()) {
+                blurSrc = null;
+                int[] fb = FALLBACK_MESH.clone();
+                for (int i = 0; i < 4; i++) {
+                    float[] hh = hsl(fb[i]);
+                    hh[1] = Math.min(1f, hh[1] * 1.35f);
+                    hh[2] = Math.max(0.28f, Math.min(0.58f, hh[2]));
+                    fb[i] = androidx.core.graphics.ColorUtils.HSLToColor(hh);
+                }
+                MeshBg.set(fb);
+                return;
+            }
+            if (b == blurSrc) return;
+            blurSrc = b;
+            blurEx.execute(() -> {
+                int[] cols = null;
+                try {
+                    if (tok != blurTok || b.isRecycled()) return;
+                    Bitmap src = b;
+                    if (b.getConfig() == null || "HARDWARE".equals(b.getConfig().name())) src = b.copy(Bitmap.Config.ARGB_8888, false);
+                    if (src != null) cols = palette4(src);
+                } catch (Throwable e) { cols = null; }
+                final int[] res = cols;
+                h.post(() -> { if (tok == blurTok && res != null) MeshBg.set(res); });
+            });
+            return;
+        }
         if (b == null || b.isRecycled()) { blurSrc = null; blurDraw = null; crossTo(playerBg, tok); return; }
         if (b == blurSrc && blurDraw != null) { crossTo(blurDraw, tok); return; }
         DisplayMetrics dm = getResources().getDisplayMetrics();
@@ -851,6 +880,13 @@ public class MainActivity extends Activity implements ServiceConnection {
         root.addView(main, new FrameLayout.LayoutParams(MATCH, MATCH));
 
         buildPlayer();
+        try {                                     // fondo de malla (Compose) justo detrás del reproductor
+            meshView = MeshBg.create(this);
+            root.addView(meshView, new FrameLayout.LayoutParams(MATCH, MATCH));
+            meshView.setVisibility(View.GONE);
+            player.setBackground(null);
+            meshOk = true;
+        } catch (Throwable e) { meshOk = false; meshView = null; }
         root.addView(player, new FrameLayout.LayoutParams(MATCH, MATCH));
         player.setVisibility(View.GONE);
         buildLyricsFull();
@@ -3269,6 +3305,13 @@ public class MainActivity extends Activity implements ServiceConnection {
         if (svc == null || svc.current() == null) return;
         player.animate().cancel();
         player.setVisibility(View.VISIBLE);
+        if (meshView != null) {
+            meshView.animate().cancel();
+            meshView.setVisibility(View.VISIBLE);
+            meshView.setTranslationY(root.getHeight() * 0.35f);
+            meshView.setAlpha(0f);
+            meshView.animate().translationY(0).alpha(1f).setStartDelay(0).setDuration(420).setInterpolator(EASE_OUT).start();
+        }
         syncVolume();
         player.setTranslationY(root.getHeight() * 0.35f);
         player.setAlpha(0f);
@@ -3278,6 +3321,11 @@ public class MainActivity extends Activity implements ServiceConnection {
     }
 
     void closePlayer() {
+        if (meshView != null) {
+            meshView.animate().translationY(root.getHeight() * 0.35f).alpha(0f).setStartDelay(0).setDuration(280)
+                    .setInterpolator(EASE_IN)
+                    .withEndAction(() -> { meshView.setVisibility(View.GONE); meshView.setAlpha(1f); meshView.setTranslationY(0f); }).start();
+        }
         player.animate().translationY(root.getHeight() * 0.35f).alpha(0f).setStartDelay(0).setDuration(280)
                 .setInterpolator(EASE_IN)
                 .withEndAction(() -> {
