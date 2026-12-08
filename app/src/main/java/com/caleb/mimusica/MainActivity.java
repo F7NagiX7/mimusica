@@ -2216,7 +2216,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             lines[i] = v;
         }
         View bottom = new View(this);
-        lyrLines.addView(bottom, new LinearLayout.LayoutParams(MATCH, (int) (H * k)));
+        lyrLines.addView(bottom, new LinearLayout.LayoutParams(MATCH, (int) (H * 0.7f)));
         Track ct = svc == null ? null : svc.current();
         if (ct != null && Store.fromLrcRed(this, ct.id)) {
             TextView cr = tv("Letra y tiempos: lrc.red", 12, 0x80FFFFFF, false);
