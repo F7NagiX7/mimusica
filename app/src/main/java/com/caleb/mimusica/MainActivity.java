@@ -3,6 +3,7 @@ package com.caleb.mimusica;
 import android.Manifest;
 import android.animation.ArgbEvaluator;
 import android.animation.ValueAnimator;
+import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Context;
@@ -65,7 +66,7 @@ import java.util.Random;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-public class MainActivity extends androidx.activity.ComponentActivity implements ServiceConnection {
+public class MainActivity extends Activity implements ServiceConnection {
 
     static final int C_BG = 0xFF0C0C0E, C_PANEL = 0xFF17181C, C_CARD = 0xFF1C1D22, C_CHIP = 0xFF1F2025,
             C_TXT = 0xFFFFFFFF, C_MUT = 0xFF9A9CA5, C_ACC = 0xFF1ED760;
@@ -379,8 +380,6 @@ public class MainActivity extends androidx.activity.ComponentActivity implements
     /* ===== Fondo del reproductor: desenfoque gaussiano + progresivo + degradado dinámico + superposición ===== */
     final ExecutorService blurEx = Executors.newSingleThreadExecutor();
     int blurTok = 0, heroPx = 0;
-    View meshView;
-    boolean meshOk;
     Bitmap blurSrc;
     android.graphics.drawable.Drawable blurDraw, bgShown;
 
@@ -388,34 +387,6 @@ public class MainActivity extends androidx.activity.ComponentActivity implements
         if (Looper.myLooper() != Looper.getMainLooper()) { h.post(() -> setBlur(b)); return; }
         if (player == null) return;
         final int tok = ++blurTok;
-        if (meshOk) {
-            if (b == null || b.isRecycled()) {
-                blurSrc = null;
-                int[] fb = FALLBACK_MESH.clone();
-                for (int i = 0; i < 4; i++) {
-                    float[] hh = hsl(fb[i]);
-                    hh[1] = Math.min(1f, hh[1] * 1.35f);
-                    hh[2] = Math.max(0.28f, Math.min(0.58f, hh[2]));
-                    fb[i] = androidx.core.graphics.ColorUtils.HSLToColor(hh);
-                }
-                MeshBg.set(fb);
-                return;
-            }
-            if (b == blurSrc) return;
-            blurSrc = b;
-            blurEx.execute(() -> {
-                int[] cols = null;
-                try {
-                    if (tok != blurTok || b.isRecycled()) return;
-                    Bitmap src = b;
-                    if (b.getConfig() == null || "HARDWARE".equals(b.getConfig().name())) src = b.copy(Bitmap.Config.ARGB_8888, false);
-                    if (src != null) cols = palette4(src);
-                } catch (Throwable e) { cols = null; }
-                final int[] res = cols;
-                h.post(() -> { if (tok == blurTok && res != null) MeshBg.set(res); });
-            });
-            return;
-        }
         if (b == null || b.isRecycled()) { blurSrc = null; blurDraw = null; crossTo(playerBg, tok); return; }
         if (b == blurSrc && blurDraw != null) { crossTo(blurDraw, tok); return; }
         DisplayMetrics dm = getResources().getDisplayMetrics();
@@ -467,93 +438,39 @@ public class MainActivity extends androidx.activity.ComponentActivity implements
         return 0xFF000000 | ((int) (ar + (br - ar) * t) << 16) | ((int) (ag + (bg - ag) * t) << 8) | (int) (ab + (bb - ab) * t);
     }
 
-    static final int[] FALLBACK_MESH = {0xFF3A1C71, 0xFFD76D77, 0xFF2B5876, 0xFFFFAF7B};
-
-    static float[] hsl(int c) { float[] o = new float[3]; androidx.core.graphics.ColorUtils.colorToHSL(c, o); return o; }
-
-    static boolean closeCol(int a, int b) {
-        float[] x = hsl(a), y = hsl(b);
-        float g = Math.abs(x[0] - y[0]);
-        g = Math.min(g, 360f - g);
-        return g < 15f && Math.abs(x[2] - y[2]) < 0.12f;
-    }
-
-    static java.util.List<Integer> swatchColors(androidx.palette.graphics.Palette.Builder bd) {
-        java.util.List<androidx.palette.graphics.Palette.Swatch> sw = new java.util.ArrayList<>(bd.maximumColorCount(24).generate().getSwatches());
-        Collections.sort(sw, (p, q) -> q.getPopulation() - p.getPopulation());
-        java.util.List<Integer> o = new java.util.ArrayList<>();
-        for (androidx.palette.graphics.Palette.Swatch s : sw) o.add(0xFF000000 | s.getRgb());
-        return o;
-    }
-
-    /** 4 colores de la carátula con Palette (por población), distintos entre sí, ajustados (sat ×1.35, luminosidad 0.28–0.58). */
-    static int[] palette4(Bitmap src) {
-        int mx = Math.max(src.getWidth(), src.getHeight());
-        Bitmap s = mx > 128 ? Bitmap.createScaledBitmap(src, Math.max(1, src.getWidth() * 128 / mx), Math.max(1, src.getHeight() * 128 / mx), true) : src;
-        java.util.List<Integer> found = swatchColors(androidx.palette.graphics.Palette.from(s));
-        if (found.isEmpty()) found = swatchColors(androidx.palette.graphics.Palette.from(s).clearFilters());
-        java.util.List<Integer> d = new java.util.ArrayList<>();
-        for (int c : found) { boolean dup = false; for (int k : d) if (closeCol(k, c)) dup = true; if (!dup) d.add(c); }
-        int[] out = new int[4];
-        if (d.isEmpty()) {
-            System.arraycopy(FALLBACK_MESH, 0, out, 0, 4);
-        } else {
-            int n = Math.min(4, d.size());
-            for (int i = 0; i < n; i++) out[i] = d.get(i);
-            int step = 1;
-            while (n < 4) {
-                float[] h = hsl(d.get((n - d.size() + d.size()) % d.size()));
-                h[0] = (h[0] + 24f * step) % 360f;
-                h[2] = Math.max(0.2f, Math.min(0.7f, h[2] + 0.12f * step));
-                out[n++] = androidx.core.graphics.ColorUtils.HSLToColor(h);
-                step++;
-            }
-        }
-        for (int i = 0; i < 4; i++) {
-            float[] h = hsl(out[i]);
-            h[1] = Math.min(1f, h[1] * 1.35f);
-            h[2] = Math.max(0.28f, Math.min(0.58f, h[2]));
-            out[i] = androidx.core.graphics.ColorUtils.HSLToColor(h);
-        }
-        return out;
-    }
-
     /**
-     * Fondo de malla (como el Now Playing de BitChord): 4 manchas radiales de los colores de la carátula
-     * sobre una base oscura, capa escalada 1.3 y muy desenfocada, con velo negro 10%→38% hacia abajo.
-     * Se hace en un bitmap pequeño que se estira con filtro: sirve también sin RenderEffect.
+     * Fondo: la carátula (recortada al ancho de la pantalla), repetida hacia abajo como reflejo (espejo),
+     * muy desenfocada y un poco oscurecida. Parámetros calibrados contra la captura de BitChord
+     * (reflejo en ~53 % del alto, desenfoque ≈ 15 % del ancho, brillo ×0.7).
+     * Se hace en un bitmap pequeño que se estira con filtro, así que sale suave y barato.
      */
     static Bitmap composeBg(Bitmap cover, int W, int H, float hf) {
-        int[] pal = palette4(cover);
-        float[] bh = hsl(pal[0]);
-        bh[2] = 0.12f;
-        int base = androidx.core.graphics.ColorUtils.HSLToColor(bh);
-        float[][] anc = {{0.20f, 0.25f}, {0.80f, 0.20f}, {0.75f, 0.80f}, {0.25f, 0.75f}};
-        float rad = Math.max(W, H) * 0.62f * 1.3f;
+        int h0 = Math.max(8, Math.round(H * 0.53f));
+        int cw = cover.getWidth(), chh = cover.getHeight();
+        float sc = Math.max(W / (float) cw, h0 / (float) chh);
+        int rw = Math.max(1, Math.round(W / sc)), rh = Math.max(1, Math.round(h0 / sc));
+        int rx = Math.max(0, (cw - rw) / 2), ry = Math.max(0, (chh - rh) / 2);
+        Bitmap cr = Bitmap.createBitmap(W, h0, Bitmap.Config.ARGB_8888);
+        new android.graphics.Canvas(cr).drawBitmap(cover,
+                new android.graphics.Rect(rx, ry, Math.min(cw, rx + rw), Math.min(chh, ry + rh)),
+                new android.graphics.Rect(0, 0, W, h0),
+                new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
+        int[] crp = new int[W * h0];
+        cr.getPixels(crp, 0, W, 0, 0, W, h0);
         int[] px = new int[W * H];
         for (int y = 0; y < H; y++) {
-            for (int x = 0; x < W; x++) {
-                int c = base;
-                for (int i = 0; i < 4; i++) {
-                    float dx = x - (0.5f + (anc[i][0] - 0.5f) * 1.3f) * W, dy = y - (0.5f + (anc[i][1] - 0.5f) * 1.3f) * H;
-                    float d = (float) Math.sqrt(dx * dx + dy * dy) / rad;
-                    if (d >= 1f) continue;
-                    c = mix(c, pal[i], 0.85f * (1f - d));
-                }
-                px[y * W + x] = c;
-            }
+            int t = y % (2 * h0);
+            int sy = t < h0 ? t : 2 * h0 - 1 - t;
+            System.arraycopy(crp, sy * W, px, y * W, W);
         }
-        for (int k = 0; k < 3; k++) { boxBlur(px, W, H, 12, true); boxBlur(px, W, H, 12, false); }
+        for (int k = 0; k < 3; k++) { boxBlur(px, W, H, 13, true); boxBlur(px, W, H, 13, false); }
         java.util.Random rnd = new java.util.Random(7);
-        for (int y = 0; y < H; y++) {
-            float sc = 0.10f + 0.28f * (y / (float) (H - 1));
-            for (int x = 0; x < W; x++) {
-                int c = mix(px[y * W + x], 0xFF000000, sc);
-                int r = Math.max(0, Math.min(255, ((c >> 16) & 255) + rnd.nextInt(3) - 1));
-                int g = Math.max(0, Math.min(255, ((c >> 8) & 255) + rnd.nextInt(3) - 1));
-                int b = Math.max(0, Math.min(255, (c & 255) + rnd.nextInt(3) - 1));
-                px[y * W + x] = 0xFF000000 | (r << 16) | (g << 8) | b;
-            }
+        for (int i = 0; i < px.length; i++) {
+            int c = px[i];
+            int r = (int) (((c >> 16) & 255) * 0.7f) + rnd.nextInt(3) - 1;
+            int g = (int) (((c >> 8) & 255) * 0.7f) + rnd.nextInt(3) - 1;
+            int b = (int) ((c & 255) * 0.7f) + rnd.nextInt(3) - 1;
+            px[i] = 0xFF000000 | (Math.max(0, Math.min(255, r)) << 16) | (Math.max(0, Math.min(255, g)) << 8) | Math.max(0, Math.min(255, b));
         }
         Bitmap res = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
         res.setPixels(px, 0, W, 0, 0, W, H);
@@ -880,13 +797,6 @@ public class MainActivity extends androidx.activity.ComponentActivity implements
         root.addView(main, new FrameLayout.LayoutParams(MATCH, MATCH));
 
         buildPlayer();
-        try {                                     // fondo de malla (Compose) justo detrás del reproductor
-            meshView = MeshBg.create(this);
-            root.addView(meshView, new FrameLayout.LayoutParams(MATCH, MATCH));
-            meshView.setVisibility(View.GONE);
-            player.setBackground(null);
-            meshOk = true;
-        } catch (Throwable e) { meshOk = false; meshView = null; }
         root.addView(player, new FrameLayout.LayoutParams(MATCH, MATCH));
         player.setVisibility(View.GONE);
         buildLyricsFull();
@@ -3305,13 +3215,6 @@ public class MainActivity extends androidx.activity.ComponentActivity implements
         if (svc == null || svc.current() == null) return;
         player.animate().cancel();
         player.setVisibility(View.VISIBLE);
-        if (meshView != null) {
-            meshView.animate().cancel();
-            meshView.setVisibility(View.VISIBLE);
-            meshView.setTranslationY(root.getHeight() * 0.35f);
-            meshView.setAlpha(0f);
-            meshView.animate().translationY(0).alpha(1f).setStartDelay(0).setDuration(420).setInterpolator(EASE_OUT).start();
-        }
         syncVolume();
         player.setTranslationY(root.getHeight() * 0.35f);
         player.setAlpha(0f);
@@ -3321,11 +3224,6 @@ public class MainActivity extends androidx.activity.ComponentActivity implements
     }
 
     void closePlayer() {
-        if (meshView != null) {
-            meshView.animate().translationY(root.getHeight() * 0.35f).alpha(0f).setStartDelay(0).setDuration(280)
-                    .setInterpolator(EASE_IN)
-                    .withEndAction(() -> { meshView.setVisibility(View.GONE); meshView.setAlpha(1f); meshView.setTranslationY(0f); }).start();
-        }
         player.animate().translationY(root.getHeight() * 0.35f).alpha(0f).setStartDelay(0).setDuration(280)
                 .setInterpolator(EASE_IN)
                 .withEndAction(() -> {
