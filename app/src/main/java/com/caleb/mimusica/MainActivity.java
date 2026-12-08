@@ -358,7 +358,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         }
         @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
             super.onSizeChanged(w, h, ow, oh);
-            fp.setShader(new android.graphics.LinearGradient(0, h * 0.5f, 0, h,
+            fp.setShader(new android.graphics.LinearGradient(0, h * 0.58f, 0, h,
                     0x00000000, 0xFF000000, android.graphics.Shader.TileMode.CLAMP));
         }
         @Override protected void onDraw(android.graphics.Canvas c) {
@@ -453,7 +453,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         Bitmap cr = Bitmap.createBitmap(W, h0, Bitmap.Config.ARGB_8888);
         android.graphics.Paint fp = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
         android.graphics.ColorMatrix cmx = new android.graphics.ColorMatrix();
-        cmx.setSaturation(1.0f);
+        cmx.setSaturation(1.15f);
         fp.setColorFilter(new android.graphics.ColorMatrixColorFilter(cmx));
         new android.graphics.Canvas(cr).drawBitmap(cover,
                 new android.graphics.Rect(rx, ry, Math.min(cw, rx + rw), Math.min(chh, ry + rh)),
