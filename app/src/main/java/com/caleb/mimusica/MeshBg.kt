@@ -52,13 +52,15 @@ private const val DRIFT = (PI * 0.45).toFloat()
 
 @Composable
 private fun Mesh(cols: IntArray) {
-    val arr = if (cols.size >= 4) cols else Fallback
+    val src = if (cols.size >= 4) cols else Fallback
+    // La portada tapa la parte de arriba: los 2 colores más presentes van a las manchas de abajo, que son las que se ven.
+    val arr = intArrayOf(src[2], src[3], src[1], src[0])
     val spec = tween<Color>(1400)
     val a0 by animateColorAsState(Color(arr[0]), spec, label = "m0")
     val a1 by animateColorAsState(Color(arr[1]), spec, label = "m1")
     val a2 by animateColorAsState(Color(arr[2]), spec, label = "m2")
     val a3 by animateColorAsState(Color(arr[3]), spec, label = "m3")
-    val base by animateColorAsState(dimmed(arr[0]), spec, label = "base")
+    val base by animateColorAsState(dimmed(src[0]), spec, label = "base")
     val phase = remember { Animatable(0f) }
     LaunchedEffect(cols) {
         phase.animateTo(phase.value + DRIFT, tween(8000, easing = FastOutSlowInEasing))
