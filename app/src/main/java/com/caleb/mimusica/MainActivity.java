@@ -449,7 +449,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         for (int p : px) {
             ar += (p >> 16) & 255; ag += (p >> 8) & 255; ab += p & 255;
             Color.colorToHSV(p, hsv);
-            double w = hsv[1] * hsv[2] + 0.03;
+            double w = (hsv[2] < 0.12f ? 0.1 : 1.0) * (hsv[1] < 0.15f ? 0.35 : 1.0);   // por población, como Palette
             int bin = Math.min(11, (int) (hsv[0] / 30f));
             acc[bin][0] += w;
             acc[bin][1] += w * ((p >> 16) & 255);
@@ -508,13 +508,13 @@ public class MainActivity extends Activity implements ServiceConnection {
         hsv[2] = 0.20f;
         int base = Color.HSVToColor(hsv);
         float[][] anc = {{0.20f, 0.25f}, {0.80f, 0.20f}, {0.75f, 0.80f}, {0.25f, 0.75f}};
-        float rad = Math.max(W, H) * 0.62f;
+        float rad = Math.max(W, H) * 0.62f * 1.3f;   // la capa se escala 1.3 desde el centro
         int[] px = new int[W * H];
         for (int y = 0; y < H; y++) {
             for (int x = 0; x < W; x++) {
                 int c = base;
                 for (int i = 0; i < 4; i++) {
-                    float dx = x - anc[i][0] * W, dy = y - anc[i][1] * H;
+                    float dx = x - (0.5f + (anc[i][0] - 0.5f) * 1.3f) * W, dy = y - (0.5f + (anc[i][1] - 0.5f) * 1.3f) * H;
                     float d = (float) Math.sqrt(dx * dx + dy * dy) / rad;
                     if (d >= 1f) continue;
                     c = mix(c, pal[i], 0.85f * (1f - d));
