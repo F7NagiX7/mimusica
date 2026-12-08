@@ -438,77 +438,69 @@ public class MainActivity extends Activity implements ServiceConnection {
         return 0xFF000000 | ((int) (ar + (br - ar) * t) << 16) | ((int) (ag + (bg - ag) * t) << 8) | (int) (ab + (bb - ab) * t);
     }
 
-    /** Hasta 4 colores de la carátula: histograma de tono (peso = saturación·brillo), tonos distintos, ajustados. */
+    static final int[] FALLBACK_MESH = {0xFF3A1C71, 0xFFD76D77, 0xFF2B5876, 0xFFFFAF7B};
+
+    static float[] hsl(int c) { float[] o = new float[3]; androidx.core.graphics.ColorUtils.colorToHSL(c, o); return o; }
+
+    static boolean closeCol(int a, int b) {
+        float[] x = hsl(a), y = hsl(b);
+        float g = Math.abs(x[0] - y[0]);
+        g = Math.min(g, 360f - g);
+        return g < 15f && Math.abs(x[2] - y[2]) < 0.12f;
+    }
+
+    static java.util.List<Integer> swatchColors(androidx.palette.graphics.Palette.Builder bd) {
+        java.util.List<androidx.palette.graphics.Palette.Swatch> sw = new java.util.ArrayList<>(bd.maximumColorCount(24).generate().getSwatches());
+        Collections.sort(sw, (p, q) -> q.getPopulation() - p.getPopulation());
+        java.util.List<Integer> o = new java.util.ArrayList<>();
+        for (androidx.palette.graphics.Palette.Swatch s : sw) o.add(0xFF000000 | s.getRgb());
+        return o;
+    }
+
+    /** 4 colores de la carátula con Palette (por población), distintos entre sí, ajustados (sat ×1.35, luminosidad 0.28–0.58). */
     static int[] palette4(Bitmap src) {
-        Bitmap s = Bitmap.createScaledBitmap(src, 24, 24, true);
-        int[] px = new int[576];
-        s.getPixels(px, 0, 24, 0, 0, 24, 24);
-        double[][] acc = new double[12][4];
-        float[] hsv = new float[3];
-        long ar = 0, ag = 0, ab = 0;
-        for (int p : px) {
-            ar += (p >> 16) & 255; ag += (p >> 8) & 255; ab += p & 255;
-            Color.colorToHSV(p, hsv);
-            double w = (hsv[2] < 0.12f ? 0.1 : 1.0) * (hsv[1] < 0.15f ? 0.35 : 1.0);   // por población, como Palette
-            int bin = Math.min(11, (int) (hsv[0] / 30f));
-            acc[bin][0] += w;
-            acc[bin][1] += w * ((p >> 16) & 255);
-            acc[bin][2] += w * ((p >> 8) & 255);
-            acc[bin][3] += w * (p & 255);
-        }
-        int avg = 0xFF000000 | ((int) (ar / 576) << 16) | ((int) (ag / 576) << 8) | (int) (ab / 576);
-        boolean[] used = new boolean[12];
+        int mx = Math.max(src.getWidth(), src.getHeight());
+        Bitmap s = mx > 128 ? Bitmap.createScaledBitmap(src, Math.max(1, src.getWidth() * 128 / mx), Math.max(1, src.getHeight() * 128 / mx), true) : src;
+        java.util.List<Integer> found = swatchColors(androidx.palette.graphics.Palette.from(s));
+        if (found.isEmpty()) found = swatchColors(androidx.palette.graphics.Palette.from(s).clearFilters());
+        java.util.List<Integer> d = new java.util.ArrayList<>();
+        for (int c : found) { boolean dup = false; for (int k : d) if (closeCol(k, c)) dup = true; if (!dup) d.add(c); }
         int[] out = new int[4];
-        int n = 0;
-        double top = 0;
-        for (int round = 0; round < 4 && n < 4; round++) {
-            int best = -1;
-            for (int i = 0; i < 12; i++) {
-                if (used[i] || acc[i][0] <= 0) continue;
-                boolean near = false;
-                for (int j = 0; j < 12; j++) if (used[j]) {
-                    int d = Math.min(Math.abs(i - j), 12 - Math.abs(i - j));
-                    if (d < 2) near = true;
-                }
-                if (near) continue;
-                if (best < 0 || acc[i][0] > acc[best][0]) best = i;
+        if (d.isEmpty()) {
+            System.arraycopy(FALLBACK_MESH, 0, out, 0, 4);
+        } else {
+            int n = Math.min(4, d.size());
+            for (int i = 0; i < n; i++) out[i] = d.get(i);
+            int step = 1;
+            while (n < 4) {
+                float[] h = hsl(d.get((n - d.size() + d.size()) % d.size()));
+                h[0] = (h[0] + 24f * step) % 360f;
+                h[2] = Math.max(0.2f, Math.min(0.7f, h[2] + 0.12f * step));
+                out[n++] = androidx.core.graphics.ColorUtils.HSLToColor(h);
+                step++;
             }
-            if (best < 0 || (n > 0 && acc[best][0] < top * 0.06)) break;
-            if (n == 0) top = acc[best][0];
-            used[best] = true;
-            out[n++] = 0xFF000000 | ((int) (acc[best][1] / acc[best][0]) << 16) | ((int) (acc[best][2] / acc[best][0]) << 8) | (int) (acc[best][3] / acc[best][0]);
-        }
-        if (n == 0) { out[0] = avg; n = 1; }
-        int k = 0;
-        while (n < 4) {          // faltan colores: se derivan de los propios de la carátula
-            Color.colorToHSV(out[k % n], hsv);
-            hsv[0] = (hsv[0] + 24f * (k / n + 1) * ((k & 1) == 0 ? 1 : -1) + 360f) % 360f;
-            hsv[2] = Math.max(0.3f, Math.min(0.9f, hsv[2] + ((k & 1) == 0 ? 0.1f : -0.1f)));
-            out[n++] = Color.HSVToColor(hsv);
-            k++;
         }
         for (int i = 0; i < 4; i++) {
-            Color.colorToHSV(out[i], hsv);
-            hsv[1] = Math.min(1f, hsv[1] * 1.35f);
-            hsv[2] = Math.max(0.42f, Math.min(hsv[2], 0.80f));
-            out[i] = Color.HSVToColor(hsv);
+            float[] h = hsl(out[i]);
+            h[1] = Math.min(1f, h[1] * 1.35f);
+            h[2] = Math.max(0.28f, Math.min(0.58f, h[2]));
+            out[i] = androidx.core.graphics.ColorUtils.HSLToColor(h);
         }
         return out;
     }
 
     /**
-     * Fondo de malla: 4 manchas radiales de los colores de la carátula sobre una base oscura,
-     * muy desenfocadas, con un velo negro que crece hacia abajo. Se hace en un bitmap pequeño
-     * (se estira con filtro), así que sale suave y barato incluso sin RenderEffect.
+     * Fondo de malla (como el Now Playing de BitChord): 4 manchas radiales de los colores de la carátula
+     * sobre una base oscura, capa escalada 1.3 y muy desenfocada, con velo negro 10%→38% hacia abajo.
+     * Se hace en un bitmap pequeño que se estira con filtro: sirve también sin RenderEffect.
      */
     static Bitmap composeBg(Bitmap cover, int W, int H, float hf) {
         int[] pal = palette4(cover);
-        float[] hsv = new float[3];
-        Color.colorToHSV(pal[0], hsv);
-        hsv[2] = 0.20f;
-        int base = Color.HSVToColor(hsv);
+        float[] bh = hsl(pal[0]);
+        bh[2] = 0.12f;
+        int base = androidx.core.graphics.ColorUtils.HSLToColor(bh);
         float[][] anc = {{0.20f, 0.25f}, {0.80f, 0.20f}, {0.75f, 0.80f}, {0.25f, 0.75f}};
-        float rad = Math.max(W, H) * 0.62f * 1.3f;   // la capa se escala 1.3 desde el centro
+        float rad = Math.max(W, H) * 0.62f * 1.3f;
         int[] px = new int[W * H];
         for (int y = 0; y < H; y++) {
             for (int x = 0; x < W; x++) {
@@ -522,7 +514,7 @@ public class MainActivity extends Activity implements ServiceConnection {
                 px[y * W + x] = c;
             }
         }
-        for (int k = 0; k < 3; k++) { boxBlur(px, W, H, 4, true); boxBlur(px, W, H, 4, false); }
+        for (int k = 0; k < 3; k++) { boxBlur(px, W, H, 12, true); boxBlur(px, W, H, 12, false); }
         java.util.Random rnd = new java.util.Random(7);
         for (int y = 0; y < H; y++) {
             float sc = 0.10f + 0.28f * (y / (float) (H - 1));
