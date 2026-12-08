@@ -451,10 +451,14 @@ public class MainActivity extends Activity implements ServiceConnection {
         int rw = Math.max(1, Math.round(W / sc)), rh = Math.max(1, Math.round(h0 / sc));
         int rx = Math.max(0, (cw - rw) / 2), ry = Math.max(0, (chh - rh) / 2);
         Bitmap cr = Bitmap.createBitmap(W, h0, Bitmap.Config.ARGB_8888);
+        android.graphics.Paint fp = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+        android.graphics.ColorMatrix cmx = new android.graphics.ColorMatrix();
+        cmx.setSaturation(1.25f);
+        fp.setColorFilter(new android.graphics.ColorMatrixColorFilter(cmx));
         new android.graphics.Canvas(cr).drawBitmap(cover,
                 new android.graphics.Rect(rx, ry, Math.min(cw, rx + rw), Math.min(chh, ry + rh)),
                 new android.graphics.Rect(0, 0, W, h0),
-                new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
+                fp);
         int[] crp = new int[W * h0];
         cr.getPixels(crp, 0, W, 0, 0, W, h0);
         int[] px = new int[W * H];
@@ -463,13 +467,13 @@ public class MainActivity extends Activity implements ServiceConnection {
             int sy = t < h0 ? t : 2 * h0 - 1 - t;
             System.arraycopy(crp, sy * W, px, y * W, W);
         }
-        for (int k = 0; k < 3; k++) { boxBlur(px, W, H, 13, true); boxBlur(px, W, H, 13, false); }
+        for (int k = 0; k < 3; k++) { boxBlur(px, W, H, 5, true); boxBlur(px, W, H, 5, false); }
         java.util.Random rnd = new java.util.Random(7);
         for (int i = 0; i < px.length; i++) {
             int c = px[i];
-            int r = (int) (((c >> 16) & 255) * 0.7f) + rnd.nextInt(3) - 1;
-            int g = (int) (((c >> 8) & 255) * 0.7f) + rnd.nextInt(3) - 1;
-            int b = (int) ((c & 255) * 0.7f) + rnd.nextInt(3) - 1;
+            int r = (int) (((c >> 16) & 255) * 0.82f) + rnd.nextInt(3) - 1;
+            int g = (int) (((c >> 8) & 255) * 0.82f) + rnd.nextInt(3) - 1;
+            int b = (int) ((c & 255) * 0.82f) + rnd.nextInt(3) - 1;
             px[i] = 0xFF000000 | (Math.max(0, Math.min(255, r)) << 16) | (Math.max(0, Math.min(255, g)) << 8) | Math.max(0, Math.min(255, b));
         }
         Bitmap res = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
@@ -2211,7 +2215,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             lines[i] = v;
         }
         View bottom = new View(this);
-        lyrLines.addView(bottom, new LinearLayout.LayoutParams(MATCH, (int) (H * 0.7f)));
+        lyrLines.addView(bottom, new LinearLayout.LayoutParams(MATCH, (int) (H * 0.82f)));
         Track ct = svc == null ? null : svc.current();
         if (ct != null && Store.fromLrcRed(this, ct.id)) {
             TextView cr = tv("Letra y tiempos: lrc.red", 12, 0x80FFFFFF, false);
