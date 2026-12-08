@@ -377,59 +377,209 @@ public class MainActivity extends Activity implements ServiceConnection {
         }
     }
 
-    /** Fondo del reproductor: la carátula muy desenfocada (se reduce a casi nada y se estira suave). */
-    void setBlur(Bitmap b) {
+    /* ===== Fondo del reproductor: desenfoque gaussiano + progresivo + degradado dinámico + superposición ===== */
+    final ExecutorService blurEx = Executors.newSingleThreadExecutor();
+    int blurTok = 0, heroPx = 0;
+    Bitmap blurSrc;
+    android.graphics.drawable.Drawable blurDraw, bgShown;
+
+    void setBlur(final Bitmap b) {
+        if (Looper.myLooper() != Looper.getMainLooper()) { h.post(() -> setBlur(b)); return; }
         if (player == null) return;
-        if (b == null || b.isRecycled()) {
-            player.setBackground(playerBg);
-            return;
-        }
-        try {
-            final int N = 48;
-            Bitmap m = Bitmap.createScaledBitmap(b, 96, 96, true);
-            Bitmap t = Bitmap.createBitmap(N, N, Bitmap.Config.ARGB_8888);
-            android.graphics.Paint sp = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
-            android.graphics.ColorMatrix cm = new android.graphics.ColorMatrix();
-            cm.setSaturation(1.5f);
-            sp.setColorFilter(new android.graphics.ColorMatrixColorFilter(cm));
-            new android.graphics.Canvas(t).drawBitmap(m, new android.graphics.Rect(0, 0, 96, 96), new android.graphics.Rect(0, 0, N, N), sp);
-            int[] px = new int[N * N];
-            t.getPixels(px, 0, N, 0, 0, N, N);
-            for (int k = 0; k < 4; k++) {
-                boxBlur(px, N, 6, true);
-                boxBlur(px, N, 6, false);
-            }
-            t.setPixels(px, 0, N, 0, 0, N, N);
-            android.graphics.drawable.BitmapDrawable bd = new android.graphics.drawable.BitmapDrawable(getResources(), t);
-            bd.setFilterBitmap(true);
-            bd.setGravity(Gravity.FILL);
-            android.graphics.drawable.Drawable dim = new android.graphics.drawable.ColorDrawable(0x1A000000);
-            player.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{bd, dim}));
-        } catch (Throwable e) {
-            player.setBackground(playerBg);
-        }
+        final int tok = ++blurTok;
+        if (b == null || b.isRecycled()) { blurSrc = null; blurDraw = null; crossTo(playerBg, tok); return; }
+        if (b == blurSrc && blurDraw != null) { crossTo(blurDraw, tok); return; }
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        final int sw = dm.widthPixels, sh = dm.heightPixels;
+        final float hf = Math.min(0.8f, (heroPx > 0 ? heroPx : Math.min(sw, (int) (sh * 0.5f))) / (float) sh);
+        blurEx.execute(() -> {
+            Bitmap out = null;
+            try {
+                if (tok != blurTok || b.isRecycled()) return;
+                Bitmap src = b;
+                if (b.getConfig() == null || "HARDWARE".equals(b.getConfig().name())) src = b.copy(Bitmap.Config.ARGB_8888, false);
+                if (src == null) return;
+                int W = 90, H = Math.max(120, Math.round(W * sh / (float) sw));
+                out = composeBg(src, W, H, hf);
+            } catch (Throwable e) { out = null; }
+            final Bitmap res = out;
+            h.post(() -> {
+                if (tok != blurTok) return;
+                if (res == null) { crossTo(playerBg, tok); return; }
+                android.graphics.drawable.BitmapDrawable bd = new android.graphics.drawable.BitmapDrawable(getResources(), res);
+                bd.setFilterBitmap(true);
+                bd.setDither(true);
+                bd.setGravity(Gravity.FILL);
+                blurSrc = b;
+                blurDraw = bd;
+                crossTo(bd, tok);
+            });
+        });
     }
 
-    /** Desenfoque de caja en una dirección (la imagen es chica: 48x48, casi no cuesta). */
-    static void boxBlur(int[] px, int n, int r, boolean horiz) {
-        int[] out = new int[n];
-        for (int line = 0; line < n; line++) {
-            for (int i = 0; i < n; i++) {
-                int a = 0, rr = 0, g = 0, bl = 0, c = 0;
-                for (int d = -r; d <= r; d++) {
-                    int k = Math.max(0, Math.min(n - 1, i + d));
-                    int v = horiz ? px[line * n + k] : px[k * n + line];
-                    a += v >>> 24;
-                    rr += (v >> 16) & 255;
-                    g += (v >> 8) & 255;
-                    bl += v & 255;
-                    c++;
+    /** Cambio suave de fondo (fundido de 450 ms); después se aplana para no encadenar transiciones. */
+    void crossTo(final android.graphics.drawable.Drawable nd, int tok) {
+        if (player == null || nd == null) return;
+        android.graphics.drawable.Drawable cur = bgShown != null ? bgShown : player.getBackground();
+        if (cur == nd) { player.setBackground(nd); return; }
+        bgShown = nd;
+        if (cur == null || !player.isShown()) { player.setBackground(nd); return; }
+        android.graphics.drawable.TransitionDrawable td = new android.graphics.drawable.TransitionDrawable(new android.graphics.drawable.Drawable[]{cur, nd});
+        player.setBackground(td);
+        td.startTransition(450);
+        h.postDelayed(() -> { if (bgShown == nd && player != null) player.setBackground(nd); }, 520);
+    }
+
+    static float smooth(float t) { t = Math.max(0f, Math.min(1f, t)); return t * t * (3 - 2 * t); }
+
+    static int mix(int a, int b, float t) {
+        int ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255;
+        int br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
+        return 0xFF000000 | ((int) (ar + (br - ar) * t) << 16) | ((int) (ag + (bg - ag) * t) << 8) | (int) (ab + (bb - ab) * t);
+    }
+
+    /** Colores dominantes de la carátula (histograma de tono ponderado por saturación), sin estridencias. */
+    static int[] dominant(Bitmap src) {
+        Bitmap s = Bitmap.createScaledBitmap(src, 16, 16, true);
+        int[] px = new int[256];
+        s.getPixels(px, 0, 16, 0, 0, 16, 16);
+        double[][] acc = new double[12][4];
+        float[] hsv = new float[3];
+        long ar = 0, ag = 0, ab = 0;
+        for (int p : px) {
+            ar += (p >> 16) & 255; ag += (p >> 8) & 255; ab += p & 255;
+            Color.colorToHSV(p, hsv);
+            double w = hsv[1] * hsv[2] + 0.02;
+            int bin = Math.min(11, (int) (hsv[0] / 30f));
+            acc[bin][0] += w;
+            acc[bin][1] += w * ((p >> 16) & 255);
+            acc[bin][2] += w * ((p >> 8) & 255);
+            acc[bin][3] += w * (p & 255);
+        }
+        int avg = 0xFF000000 | ((int) (ar / 256) << 16) | ((int) (ag / 256) << 8) | (int) (ab / 256);
+        int b1 = 0;
+        for (int i = 1; i < 12; i++) if (acc[i][0] > acc[b1][0]) b1 = i;
+        int b2 = -1;
+        for (int i = 0; i < 12; i++) {
+            int d = Math.min(Math.abs(i - b1), 12 - Math.abs(i - b1));
+            if (d >= 2 && (b2 < 0 || acc[i][0] > acc[b2][0])) b2 = i;
+        }
+        int c1 = binColor(acc[b1], avg);
+        int c2 = (b2 >= 0 && acc[b2][0] > acc[b1][0] * 0.25) ? binColor(acc[b2], avg) : c1;
+        return new int[]{tame(c1), tame(c2)};
+    }
+
+    static int binColor(double[] a, int fallback) {
+        if (a[0] <= 0) return fallback;
+        return 0xFF000000 | ((int) (a[1] / a[0]) << 16) | ((int) (a[2] / a[0]) << 8) | (int) (a[3] / a[0]);
+    }
+
+    /** Limita saturación y brillo para que el degradado se vea natural. */
+    static int tame(int c) {
+        float[] hsv = new float[3];
+        Color.colorToHSV(c, hsv);
+        hsv[1] = Math.min(hsv[1], 0.65f);
+        hsv[2] = Math.max(0.35f, Math.min(hsv[2], 0.75f));
+        return Color.HSVToColor(hsv);
+    }
+
+    /**
+     * Compone el fondo en un bitmap diminuto (se estira con filtro, así que ya sale suave):
+     * campo de color → carátula con desenfoque que crece hacia abajo → degradado de colores dominantes → velo oscuro.
+     */
+    static Bitmap composeBg(Bitmap cover, int W, int H, float hf) {
+        int ch = Math.max(8, Math.round(H * hf));          // alto de la portada (hero)
+        int hs = Math.min(H, Math.round(ch * 1.45f));       // alto de las capas desenfocadas
+        /* campo de color: la carátula entera hecha 12x12 y estirada */
+        Bitmap f12 = Bitmap.createScaledBitmap(cover, 12, 12, true);
+        Bitmap fb = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
+        android.graphics.Paint fp = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+        android.graphics.ColorMatrix cm = new android.graphics.ColorMatrix();
+        cm.setSaturation(1.25f);
+        fp.setColorFilter(new android.graphics.ColorMatrixColorFilter(cm));
+        new android.graphics.Canvas(fb).drawBitmap(f12, new android.graphics.Rect(0, 0, 12, 12), new android.graphics.Rect(0, 0, W, H), fp);
+        int[] field = new int[W * H];
+        fb.getPixels(field, 0, W, 0, 0, W, H);
+        boxBlur(field, W, H, 3, true);
+        boxBlur(field, W, H, 3, false);
+        /* capa 0: la carátula recortada al centro, como la ve el hero, y reflejada hacia abajo */
+        int cw = cover.getWidth(), chh = cover.getHeight();
+        float sc = Math.max(W / (float) cw, ch / (float) chh);
+        int rw = Math.max(1, Math.round(W / sc)), rh = Math.max(1, Math.round(ch / sc));
+        int rx = Math.max(0, (cw - rw) / 2), ry = Math.max(0, (chh - rh) / 2);
+        Bitmap cr = Bitmap.createBitmap(W, ch, Bitmap.Config.ARGB_8888);
+        new android.graphics.Canvas(cr).drawBitmap(cover, new android.graphics.Rect(rx, ry, Math.min(cw, rx + rw), Math.min(chh, ry + rh)),
+                new android.graphics.Rect(0, 0, W, ch), fp = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
+        int[] crp = new int[W * ch];
+        cr.getPixels(crp, 0, W, 0, 0, W, ch);
+        int[][] L = new int[4][W * hs];
+        for (int y = 0; y < hs; y++) {
+            int sy = y < ch ? y : Math.max(0, 2 * ch - 1 - y);
+            System.arraycopy(crp, sy * W, L[0], y * W, W);
+        }
+        int[] rad = {0, 2, 3, 5};
+        for (int k = 1; k < 4; k++) {
+            System.arraycopy(L[k - 1], 0, L[k], 0, W * hs);
+            boxBlur(L[k], W, hs, rad[k], true);
+            boxBlur(L[k], W, hs, rad[k], false);
+            if (k > 1) { boxBlur(L[k], W, hs, rad[k], true); boxBlur(L[k], W, hs, rad[k], false); }
+        }
+        int[] dom = dominant(cover);
+        int c1 = dom[0], c2 = dom[1];
+        int[] out = new int[W * H];
+        for (int y = 0; y < H; y++) {
+            float yf = y / (float) H;
+            float u = smooth((y / (float) ch - 0.30f) / 0.75f) * 3f;
+            int i0 = Math.min(2, (int) u);
+            float fr = u - i0;
+            float a = y <= ch ? 1f : 1f - smooth((y - ch) / (0.35f * ch));
+            int ly = Math.min(y, hs - 1);
+            float g1 = 0.38f * smooth((yf - 0.42f) / 0.30f);
+            float g2 = 0.45f * smooth((yf - 0.65f) / 0.35f);
+            float dk = 0.20f * smooth((yf - 0.50f) / 0.50f);
+            for (int x = 0; x < W; x++) {
+                int base = field[y * W + x];
+                int px = base;
+                if (a > 0.001f) {
+                    int p = mix(L[i0][ly * W + x], L[i0 + 1][ly * W + x], fr);
+                    px = mix(base, p, a);
                 }
-                out[i] = ((a / c) << 24) | ((rr / c) << 16) | ((g / c) << 8) | (bl / c);
+                float xf = x / (float) W;
+                px = mix(px, c1, g1 * (1f - 0.3f * xf));
+                px = mix(px, c2, g2 * (0.7f + 0.3f * xf));
+                px = mix(px, 0xFF000000, dk);
+                out[y * W + x] = px;
+            }
+        }
+        Bitmap res = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
+        res.setPixels(out, 0, W, 0, 0, W, H);
+        return res;
+    }
+
+    /** Desenfoque de caja en una dirección sobre una imagen w×h. */
+    static void boxBlur(int[] px, int w, int hh, int r, boolean horiz) {
+        int n = horiz ? w : hh, lines = horiz ? hh : w;
+        int[] out = new int[n];
+        int c = 2 * r + 1;
+        for (int line = 0; line < lines; line++) {
+            int a = 0, rr = 0, g = 0, bl = 0;
+            for (int d = -r; d <= r; d++) {
+                int k = Math.max(0, Math.min(n - 1, d));
+                int v = horiz ? px[line * w + k] : px[k * w + line];
+                a += v >>> 24; rr += (v >> 16) & 255; g += (v >> 8) & 255; bl += v & 255;
             }
             for (int i = 0; i < n; i++) {
-                if (horiz) px[line * n + i] = out[i];
-                else px[i * n + line] = out[i];
+                out[i] = ((a / c) << 24) | ((rr / c) << 16) | ((g / c) << 8) | (bl / c);
+                int kin = Math.min(n - 1, i + r + 1), kout = Math.max(0, i - r);
+                int vi = horiz ? px[line * w + kin] : px[kin * w + line];
+                int vo = horiz ? px[line * w + kout] : px[kout * w + line];
+                a += (vi >>> 24) - (vo >>> 24);
+                rr += ((vi >> 16) & 255) - ((vo >> 16) & 255);
+                g += ((vi >> 8) & 255) - ((vo >> 8) & 255);
+                bl += (vi & 255) - (vo & 255);
+            }
+            for (int i = 0; i < n; i++) {
+                if (horiz) px[line * w + i] = out[i]; else px[i * w + line] = out[i];
             }
         }
     }
@@ -970,6 +1120,7 @@ public class MainActivity extends Activity implements ServiceConnection {
 
         /* portada a todo el ancho, que se funde con el fondo (estilo Apple Music) */
         final int heroH = Math.min(dm.widthPixels, (int) (dm.heightPixels * 0.5f));
+        heroPx = heroH;
         FrameLayout hero = new FrameLayout(this);
         pArt = new FadeImage(this);
         pArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
