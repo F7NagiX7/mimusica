@@ -373,9 +373,10 @@ public class MainActivity extends Activity implements ServiceConnection {
             c.restoreToCount(n);
         }
         Bitmap cropSrc, cropOut;
+        static final boolean TRIM_COVER = false;   // BitChord muestra la carátula entera (con su marco)
         /** Quita el borde (blanco / esquinas redondeadas que traen algunas carátulas): el ~7 % de cada lado, como el recorte de BitChord. */
         Bitmap trimmed(Bitmap b) {
-            if (b == null || b.isRecycled() || b.getWidth() < 64 || b.getHeight() < 64) return b;
+            if (!TRIM_COVER || b == null || b.isRecycled() || b.getWidth() < 64 || b.getHeight() < 64) return b;
             if (b == cropSrc && cropOut != null && !cropOut.isRecycled()) return cropOut;
             try {
                 int dx = Math.round(b.getWidth() * 0.07f), dy = Math.round(b.getHeight() * 0.07f);
@@ -464,7 +465,7 @@ public class MainActivity extends Activity implements ServiceConnection {
      * Se hace en un bitmap pequeño que se estira con filtro, así que sale suave y barato.
      */
     static Bitmap composeBg(Bitmap cover, int W, int H, float hf) {
-        int h0 = Math.max(8, Math.round(H * 0.53f));
+        int h0 = Math.max(8, Math.round(H * 0.465f));   // plano del reflejo ≈ borde de abajo de la portada
         int cw = cover.getWidth(), chh = cover.getHeight();
         float sc = Math.max(W / (float) cw, h0 / (float) chh);
         int rw = Math.max(1, Math.round(W / sc)), rh = Math.max(1, Math.round(h0 / sc));
@@ -472,7 +473,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         Bitmap cr = Bitmap.createBitmap(W, h0, Bitmap.Config.ARGB_8888);
         android.graphics.Paint fp = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
         android.graphics.ColorMatrix cmx = new android.graphics.ColorMatrix();
-        cmx.setSaturation(1.15f);
+        cmx.setSaturation(1.0f);
         fp.setColorFilter(new android.graphics.ColorMatrixColorFilter(cmx));
         new android.graphics.Canvas(cr).drawBitmap(cover,
                 new android.graphics.Rect(rx, ry, Math.min(cw, rx + rw), Math.min(chh, ry + rh)),
@@ -489,7 +490,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         for (int k = 0; k < 3; k++) { boxBlur(px, W, H, 8, true); boxBlur(px, W, H, 8, false); }
         java.util.Random rnd = new java.util.Random(7);
         for (int i = 0; i < px.length; i++) {
-            float k = 0.92f - 0.24f * ((i / W) / (float) (H - 1));   // más claro bajo la portada, más oscuro abajo
+            float k = 1.18f - 0.23f * ((i / W) / (float) (H - 1));   // más claro bajo la portada, más oscuro abajo
             int c = px[i];
             int r = (int) (((c >> 16) & 255) * k) + rnd.nextInt(3) - 1;
             int g = (int) (((c >> 8) & 255) * k) + rnd.nextInt(3) - 1;
