@@ -43,7 +43,7 @@ public class PlayerService extends Service
         AudioManager.OnAudioFocusChangeListener {
 
     static final String CH = "mimusica";
-    static final String A_INIT = "init", A_TOGGLE = "toggle", A_NEXT = "next", A_PREV = "prev", A_STOP = "stop";
+    static final String A_INIT = "init", A_TOGGLE = "toggle", A_NEXT = "next", A_PREV = "prev", A_STOP = "stop", A_FAV = "wfav", A_SHUF = "wshuf";
     static final int NID = 7;
     static final String CA_SHUF = "shuffle", CA_FAV = "fav";
 
@@ -227,6 +227,8 @@ public class PlayerService extends Service
         if (A_TOGGLE.equals(a)) toggle();
         else if (A_NEXT.equals(a)) next(false);
         else if (A_PREV.equals(a)) prev();
+        else if (A_FAV.equals(a)) toggleFavorite();
+        else if (A_SHUF.equals(a)) toggleShuffle();
         if (A_INIT.equals(a) && !fg) goForeground();
         return START_NOT_STICKY;
     }
@@ -239,7 +241,7 @@ public class PlayerService extends Service
 
     @Override
     public void onDestroy() {
-        MiWidget.push(this, null, false, 0, 0, null);
+        MiWidget.push(this, null, false, false, false, null);
         norm.release();
         normEx.shutdownNow();
         savePos();
@@ -786,7 +788,8 @@ public class PlayerService extends Service
     }
 
     private void pushWidget() {
-        MiWidget.push(this, current(), isPlaying(), pos(), dur(), art);
+        Track wt = current();
+        MiWidget.push(this, wt, isPlaying(), wt != null && Store.isFav(this, wt.id), shuffle, art);
     }
 
     private void afterChange() {
