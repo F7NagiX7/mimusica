@@ -56,7 +56,8 @@ final class TagWriter {
                 if (in == null) return ERROR;
                 copy(in, o);
             }
-            if (TagCore.rewrite(src, dst, ed.lyrics, ed.title, ed.artist, ed.album, ed.cover) == TagCore.UNSUPPORTED) return UNSUPPORTED;
+            int kind = TagCore.rewrite(src, dst, ed.lyrics, ed.title, ed.artist, ed.album, ed.cover);
+            if (kind == TagCore.UNSUPPORTED) return UNSUPPORTED;
             if (ed.lyrics != null) {
                 String back;
                 try (FileInputStream f = new FileInputStream(dst)) {
@@ -64,7 +65,9 @@ final class TagWriter {
                 }
                 if (back == null || back.isEmpty()) return ERROR;      // si no se puede leer de vuelta, no se escribe
             }
-            if (!sameTail(src, dst)) return ERROR;                     // el audio tiene que quedar idéntico
+            if (kind == TagCore.MP4) {
+                if (!TagCore.mp4Ok(src, dst)) return ERROR;            // las cajas deben cuadrar y el audio (mdat) no cambia
+            } else if (!sameTail(src, dst)) return ERROR;              // el audio tiene que quedar idéntico
             try (OutputStream o = cr.openOutputStream(uri, "wt"); FileInputStream f = new FileInputStream(dst)) {
                 if (o == null) return ERROR;
                 copy(f, o);

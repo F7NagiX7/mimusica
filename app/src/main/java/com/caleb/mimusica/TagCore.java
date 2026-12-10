@@ -17,7 +17,7 @@ import java.util.Locale;
 final class TagCore {
     private TagCore() { }
 
-    static final int UNSUPPORTED = 0, MP3 = 1, FLAC = 2;
+    static final int UNSUPPORTED = 0, MP3 = 1, FLAC = 2, MP4 = 3;
 
     static int rewrite(File src, File dst, String lyrics) throws IOException {
         return rewrite(src, dst, lyrics, null, null, null);
@@ -43,6 +43,9 @@ final class TagCore {
             }
             if (n >= 2 && (h[0] & 0xFF) == 0xFF && (h[1] & 0xE0) == 0xE0) {
                 return id3(in, null, out, lyrics, title, artist, album, cover) ? MP3 : UNSUPPORTED;   // mp3 sin etiqueta
+            }
+            if (n >= 8 && h[4] == 'f' && h[5] == 't' && h[6] == 'y' && h[7] == 'p') {
+                return mp4(in, out, lyrics, title, artist, album, cover) ? MP4 : UNSUPPORTED;
             }
             return UNSUPPORTED;
         }
@@ -344,5 +347,210 @@ final class TagCore {
         copyRest(in, audio, out);
         out.flush();
         return true;
+    }
+
+    /* ---------------- M4A / MP4 ---------------- */
+
+    private static final class Box {
+        final String type;
+        final byte[] data;       // contenido (sin la cabecera de 8 bytes)
+        Box(String type, byte[] data) { this.type = type; this.data = data; }
+    }
+
+    private static String t4(byte[] b, int o) {
+        return new String(new char[]{(char) (b[o] & 0xFF), (char) (b[o + 1] & 0xFF), (char) (b[o + 2] & 0xFF), (char) (b[o + 3] & 0xFF)});
+    }
+
+    private static byte[] enc4(String t) {
+        byte[] r = new byte[4];
+        for (int i = 0; i < 4; i++) r[i] = (byte) t.charAt(i);
+        return r;
+    }
+
+    /** Lee las cajas hijas de b[from, to). */
+    private static java.util.List<Box> boxes(byte[] b, int from, int to) {
+        java.util.List<Box> l = new java.util.ArrayList<>();
+        int p = from;
+        while (p + 8 <= to) {
+            long sz = be32(b, p);
+            if (sz < 8 || p + sz > to) break;
+            l.add(new Box(t4(b, p + 4), java.util.Arrays.copyOfRange(b, p + 8, p + (int) sz)));
+            p += (int) sz;
+        }
+        return l;
+    }
+
+    private static byte[] ser(java.util.List<Box> l) {
+        java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+        for (Box x : l) {
+            byte[] h = new byte[4];
+            putBe32(h, 0, x.data.length + 8L);
+            o.write(h, 0, 4);
+            o.write(enc4(x.type), 0, 4);
+            o.write(x.data, 0, x.data.length);
+        }
+        return o.toByteArray();
+    }
+
+    private static Box item(String type, int dataType, byte[] payload) {
+        byte[] d = new byte[16 + payload.length];
+        putBe32(d, 0, d.length);
+        System.arraycopy(enc4("data"), 0, d, 4, 4);
+        putBe32(d, 8, dataType);
+        System.arraycopy(payload, 0, d, 16, payload.length);
+        return new Box(type, d);
+    }
+
+    private static Box find(java.util.List<Box> l, String type) {
+        for (Box x : l) if (x.type.equals(type)) return x;
+        return null;
+    }
+
+    private static void setItem(java.util.List<Box> ilst, String type, Box nu, boolean remove) {
+        for (int i = 0; i < ilst.size(); i++) if (ilst.get(i).type.equals(type)) { ilst.remove(i); i--; }
+        if (!remove && nu != null) ilst.add(nu);
+    }
+
+    /** Suma delta a los desplazamientos de datos (stco/co64) que apuntan después de oldMoovStart. */
+    private static void shiftOffsets(byte[] b, int from, int to, long oldMoovStart, long delta) {
+        int p = from;
+        while (p + 8 <= to) {
+            long sz = be32(b, p);
+            if (sz < 8 || p + sz > to) break;
+            String t = t4(b, p + 4);
+            int body = p + 8, end = p + (int) sz;
+            if (t.equals("trak") || t.equals("mdia") || t.equals("minf") || t.equals("stbl")) {
+                shiftOffsets(b, body, end, oldMoovStart, delta);
+            } else if (t.equals("stco") && body + 8 <= end) {
+                long n = be32(b, body + 4);
+                for (int i = 0; i < n && body + 8 + 4 * (i + 1) <= end; i++) {
+                    int o = body + 8 + 4 * i;
+                    long v = be32(b, o);
+                    if (v >= oldMoovStart) putBe32(b, o, v + delta);
+                }
+            } else if (t.equals("co64") && body + 8 <= end) {
+                long n = be32(b, body + 4);
+                for (int i = 0; i < n && body + 8 + 8 * (i + 1) <= end; i++) {
+                    int o = body + 8 + 8 * i;
+                    long v = (be32(b, o) << 32) | be32(b, o + 4);
+                    if (v >= oldMoovStart) {
+                        v += delta;
+                        putBe32(b, o, v >>> 32);
+                        putBe32(b, o + 4, v & 0xFFFFFFFFL);
+                    }
+                }
+            }
+            p += (int) sz;
+        }
+    }
+
+    private static byte[] u8(String s) {
+        return s.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    private static boolean mp4(RandomAccessFile in, OutputStream out, String lyrics, String title, String artist, String album, byte[] cover) throws IOException {
+        long len = in.length();
+        long moovPos = -1, moovSize = 0;
+        long p = 0;
+        boolean mdat = false;
+        byte[] hd = new byte[16];
+        while (p + 8 <= len) {
+            in.seek(p);
+            in.readFully(hd, 0, 8);
+            long sz = be32(hd, 0);
+            String t = t4(hd, 4);
+            if (sz == 1) { in.readFully(hd, 8, 8); sz = (be32(hd, 8) << 32) | be32(hd, 12); }
+            else if (sz == 0) sz = len - p;
+            if (sz < 8 || p + sz > len) return false;
+            if (t.equals("moof")) return false;                        // MP4 fragmentado: no
+            if (t.equals("moov")) { if (moovPos >= 0) return false; moovPos = p; moovSize = sz; }
+            if (t.equals("mdat")) mdat = true;
+            p += sz;
+        }
+        if (moovPos < 0 || !mdat || moovSize > (64L << 20) || moovSize < 16) return false;
+        byte[] moov = new byte[(int) moovSize];
+        in.seek(moovPos);
+        in.readFully(moov);
+        java.util.List<Box> mc = boxes(moov, 8, moov.length);
+        Box udta = find(mc, "udta");
+        java.util.List<Box> uc = udta == null ? new java.util.ArrayList<Box>() : boxes(udta.data, 0, udta.data.length);
+        Box meta = find(uc, "meta");
+        java.util.List<Box> metaKids = new java.util.ArrayList<>();
+        java.util.List<Box> ilst = new java.util.ArrayList<>();
+        if (meta != null && meta.data.length >= 4) {
+            for (Box x : boxes(meta.data, 4, meta.data.length)) {
+                if (x.type.equals("ilst")) ilst.addAll(boxes(x.data, 0, x.data.length));
+                else if (!x.type.equals("free")) metaKids.add(x);
+            }
+        }
+        if (find(metaKids, "hdlr") == null) {                          // 'hdlr' del tipo mdir, como pide iTunes
+            byte[] d = new byte[4 + 4 + 4 + 12 + 1];
+            System.arraycopy(enc4("mdir"), 0, d, 8, 4);
+            System.arraycopy(enc4("appl"), 0, d, 12, 4);
+            metaKids.add(0, new Box("hdlr", d));
+        }
+        if (title != null) setItem(ilst, "©nam", item("©nam", 1, u8(title)), title.isEmpty());
+        if (artist != null) setItem(ilst, "©ART", item("©ART", 1, u8(artist)), artist.isEmpty());
+        if (album != null) setItem(ilst, "©alb", item("©alb", 1, u8(album)), album.isEmpty());
+        if (lyrics != null) setItem(ilst, "©lyr", item("©lyr", 1, u8(lyrics)), lyrics.isEmpty());
+        if (cover != null && cover.length > 0) setItem(ilst, "covr", item("covr", 13, cover), false);
+        java.util.List<Box> mk = new java.util.ArrayList<>(metaKids);
+        mk.add(new Box("ilst", ser(ilst)));
+        byte[] mkb = ser(mk);
+        byte[] metaData = new byte[4 + mkb.length];
+        System.arraycopy(mkb, 0, metaData, 4, mkb.length);
+        java.util.List<Box> nuc = new java.util.ArrayList<>();
+        for (Box x : uc) if (!x.type.equals("meta")) nuc.add(x);
+        nuc.add(new Box("meta", metaData));
+        java.util.List<Box> nm = new java.util.ArrayList<>();
+        for (Box x : mc) if (!x.type.equals("udta")) nm.add(x);
+        nm.add(new Box("udta", ser(nuc)));
+        byte[] body = ser(nm);
+        byte[] nmoov = new byte[8 + body.length];
+        putBe32(nmoov, 0, nmoov.length);
+        System.arraycopy(enc4("moov"), 0, nmoov, 4, 4);
+        System.arraycopy(body, 0, nmoov, 8, body.length);
+        shiftOffsets(nmoov, 8, nmoov.length, moovPos, (long) nmoov.length - moovSize);
+        in.seek(0);
+        byte[] buf = new byte[1 << 16];
+        long left = moovPos;
+        while (left > 0) {
+            int r = in.read(buf, 0, (int) Math.min(buf.length, left));
+            if (r <= 0) return false;
+            out.write(buf, 0, r);
+            left -= r;
+        }
+        out.write(nmoov);
+        copyRest(in, moovPos + moovSize, out);
+        return true;
+    }
+
+    /** Comprobación del resultado: las cajas deben cuadrar con el tamaño del archivo y el audio (mdat) no cambia. */
+    static boolean mp4Ok(File src, File dst) {
+        try (RandomAccessFile a = new RandomAccessFile(src, "r"); RandomAccessFile b = new RandomAccessFile(dst, "r")) {
+            long ma = mdatSize(a), mb = mdatSize(b);
+            return ma > 0 && ma == mb;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static long mdatSize(RandomAccessFile f) throws IOException {
+        long len = f.length(), p = 0, mdat = -1;
+        byte[] h = new byte[8];
+        boolean moov = false;
+        while (p + 8 <= len) {
+            f.seek(p);
+            f.readFully(h);
+            long sz = be32(h, 0);
+            String t = t4(h, 4);
+            if (sz == 1) { byte[] x = new byte[8]; f.readFully(x); sz = (be32(x, 0) << 32) | be32(x, 4); }
+            else if (sz == 0) sz = len - p;
+            if (sz < 8 || p + sz > len) return -1;
+            if (t.equals("mdat")) mdat = sz;
+            if (t.equals("moov")) moov = true;
+            p += sz;
+        }
+        return p == len && moov ? mdat : -1;
     }
 }

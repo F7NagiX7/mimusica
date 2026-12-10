@@ -1576,7 +1576,7 @@ public class MainActivity extends Activity implements ServiceConnection {
                         break;
                     case TagWriter.UNSUPPORTED:
                         pendT = null;
-                        Toast.makeText(this, "Este formato no permite guardar " + what + " dentro del archivo (solo MP3 y FLAC)." + keep, Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, "Este formato no permite guardar " + what + " dentro del archivo (solo MP3, FLAC y M4A)." + keep, Toast.LENGTH_LONG).show();
                         break;
                     case TagWriter.DENIED:
                         if (fc != null) {
@@ -1812,7 +1812,7 @@ public class MainActivity extends Activity implements ServiceConnection {
                 .setPositiveButton("Cerrar", null).show();
     }
 
-    /** Cambiar título, artista y álbum: se escribe en el archivo (MP3 y FLAC) y en la base de música. */
+    /** Cambiar título, artista y álbum: se escribe en el archivo (MP3, FLAC y M4A) y en la base de música. */
     void editTags(final Track t) {
         final EditText et = new EditText(this);
         et.setHint("Título");
@@ -3014,7 +3014,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         }
     }
 
-    /** Escribe la carátula elegida dentro del archivo de música (MP3 y FLAC). */
+    /** Escribe la carátula elegida dentro del archivo de música (MP3, FLAC y M4A). */
     void embedCover(Track t, java.io.File img) {
         if (t == null || img == null || !img.exists()) return;
         try {
