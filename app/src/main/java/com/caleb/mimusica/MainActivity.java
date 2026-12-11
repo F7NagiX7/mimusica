@@ -1576,7 +1576,7 @@ public class MainActivity extends Activity implements ServiceConnection {
                         break;
                     case TagWriter.UNSUPPORTED:
                         pendT = null;
-                        Toast.makeText(this, "Este formato no permite guardar " + what + " dentro del archivo (solo MP3, FLAC y M4A)." + keep, Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, "Este formato no permite guardar " + what + " dentro del archivo (solo MP3, FLAC y M4A)." + (TagCore.why.isEmpty() ? "" : " [" + TagCore.why + "]") + keep, Toast.LENGTH_LONG).show();
                         break;
                     case TagWriter.DENIED:
                         if (fc != null) {

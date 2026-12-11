@@ -18,6 +18,8 @@ final class TagCore {
     private TagCore() { }
 
     static final int UNSUPPORTED = 0, MP3 = 1, FLAC = 2, MP4 = 3;
+    /** Motivo del último rechazo (para mostrarlo en el aviso). */
+    static volatile String why = "";
 
     static int rewrite(File src, File dst, String lyrics) throws IOException {
         return rewrite(src, dst, lyrics, null, null, null);
@@ -30,6 +32,7 @@ final class TagCore {
 
     /** cover = imagen JPEG que pasa a ser la carátula del archivo (null = no se toca). */
     static int rewrite(File src, File dst, String lyrics, String title, String artist, String album, byte[] cover) throws IOException {
+        why = "";
         if (lyrics != null) lyrics = lyrics.replace("\r\n", "\n").replace('\r', '\n').trim();
         try (RandomAccessFile in = new RandomAccessFile(src, "r");
              OutputStream out = new BufferedOutputStream(new FileOutputStream(dst), 1 << 16)) {
@@ -47,6 +50,7 @@ final class TagCore {
             if (n >= 8 && h[4] == 'f' && h[5] == 't' && h[6] == 'y' && h[7] == 'p') {
                 return mp4(in, out, lyrics, title, artist, album, cover) ? MP4 : UNSUPPORTED;
             }
+            why = "no es MP3, FLAC ni MP4 (cabecera " + String.format(Locale.ROOT, "%02x%02x%02x%02x", h[0], h[1], h[2], h[3]) + ")";
             return UNSUPPORTED;
         }
     }
@@ -461,13 +465,19 @@ final class TagCore {
             String t = t4(hd, 4);
             if (sz == 1) { in.readFully(hd, 8, 8); sz = (be32(hd, 8) << 32) | be32(hd, 12); }
             else if (sz == 0) sz = len - p;
-            if (sz < 8 || p + sz > len) return false;
-            if (t.equals("moof")) return false;                        // MP4 fragmentado: no
-            if (t.equals("moov")) { if (moovPos >= 0) return false; moovPos = p; moovSize = sz; }
+            if (sz < 8 || p + sz > len) {
+                if (moovPos >= 0 && mdat) break;                       // basura al final del archivo: se conserva tal cual
+                why = "caja inválida en " + p + " (" + t + ")";
+                return false;
+            }
+            if (t.equals("moof") && moovPos < 0) { why = "fragmentado con moov al final"; return false; }
+            if (t.equals("moov")) { if (moovPos >= 0) { why = "dos moov"; return false; } moovPos = p; moovSize = sz; }
             if (t.equals("mdat")) mdat = true;
             p += sz;
         }
-        if (moovPos < 0 || !mdat || moovSize > (64L << 20) || moovSize < 16) return false;
+        if (moovPos < 0) { why = "sin moov"; return false; }
+        if (!mdat) { why = "sin mdat"; return false; }
+        if (moovSize > (64L << 20) || moovSize < 16) { why = "moov de tamaño raro (" + moovSize + ")"; return false; }
         byte[] moov = new byte[(int) moovSize];
         in.seek(moovPos);
         in.readFully(moov);
@@ -536,7 +546,7 @@ final class TagCore {
     }
 
     private static long mdatSize(RandomAccessFile f) throws IOException {
-        long len = f.length(), p = 0, mdat = -1;
+        long len = f.length(), p = 0, mdat = 0;
         byte[] h = new byte[8];
         boolean moov = false;
         while (p + 8 <= len) {
@@ -546,11 +556,11 @@ final class TagCore {
             String t = t4(h, 4);
             if (sz == 1) { byte[] x = new byte[8]; f.readFully(x); sz = (be32(x, 0) << 32) | be32(x, 4); }
             else if (sz == 0) sz = len - p;
-            if (sz < 8 || p + sz > len) return -1;
-            if (t.equals("mdat")) mdat = sz;
+            if (sz < 8 || p + sz > len) break;                         // basura al final: se ignora
+            if (t.equals("mdat")) mdat += sz;
             if (t.equals("moov")) moov = true;
             p += sz;
         }
-        return p == len && moov ? mdat : -1;
+        return moov && mdat > 0 ? mdat : -1;
     }
 }
