@@ -526,7 +526,14 @@ public class MainActivity extends Activity implements ServiceConnection {
         Bitmap cr = Bitmap.createBitmap(W, h0, Bitmap.Config.ARGB_8888);
         android.graphics.Paint fp = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
         android.graphics.ColorMatrix cmx = new android.graphics.ColorMatrix();
-        cmx.setSaturation(1.0f);
+        // carátulas oscuras: colores más vivos (como las de BitChord); claras: sin subir nada
+        Bitmap tiny = Bitmap.createScaledBitmap(cover, 8, 8, true);
+        int[] tp = new int[64];
+        tiny.getPixels(tp, 0, 8, 0, 0, 8, 8);
+        float avgLum = 0;
+        for (int q : tp) avgLum += 0.299f * ((q >> 16) & 255) + 0.587f * ((q >> 8) & 255) + 0.114f * (q & 255);
+        avgLum /= 64f;
+        cmx.setSaturation(avgLum < 75f ? 1.5f : 1.0f);
         fp.setColorFilter(new android.graphics.ColorMatrixColorFilter(cmx));
         new android.graphics.Canvas(cr).drawBitmap(cover,
                 new android.graphics.Rect(rx, ry, Math.min(cw, rx + rw), Math.min(chh, ry + rh)),
@@ -545,9 +552,17 @@ public class MainActivity extends Activity implements ServiceConnection {
         for (int i = 0; i < px.length; i++) {
             float k = 1.18f - 0.23f * ((i / W) / (float) (H - 1));   // más claro bajo la portada, más oscuro abajo
             int c = px[i];
-            int r = (int) (((c >> 16) & 255) * k) + rnd.nextInt(3) - 1;
-            int g = (int) (((c >> 8) & 255) * k) + rnd.nextInt(3) - 1;
-            int b = (int) ((c & 255) * k) + rnd.nextInt(3) - 1;
+            float rf = ((c >> 16) & 255) * k, gf = ((c >> 8) & 255) * k, bf = (c & 255) * k;
+            // las carátulas blancas no pueden dar un fondo blanco (se perderían los controles blancos):
+            // a partir de cierto brillo se comprime, igual que BitChord limita la luminosidad de sus colores
+            float lum = 0.299f * rf + 0.587f * gf + 0.114f * bf;
+            if (lum > 130f) {
+                float f = (130f + (lum - 130f) * 0.22f) / lum;
+                rf *= f; gf *= f; bf *= f;
+            }
+            int r = (int) rf + rnd.nextInt(3) - 1;
+            int g = (int) gf + rnd.nextInt(3) - 1;
+            int b = (int) bf + rnd.nextInt(3) - 1;
             px[i] = 0xFF000000 | (Math.max(0, Math.min(255, r)) << 16) | (Math.max(0, Math.min(255, g)) << 8) | Math.max(0, Math.min(255, b));
         }
         Bitmap res = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
