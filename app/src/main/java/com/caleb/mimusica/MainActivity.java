@@ -351,6 +351,7 @@ public class MainActivity extends Activity implements ServiceConnection {
 
     /** Imagen cuyo borde de abajo se desvanece (deja ver el fondo desenfocado de atrás). */
     class FadeImage extends ImageView {
+        boolean noFade;
         final android.graphics.Paint fp = new android.graphics.Paint();
         final android.graphics.Paint topP = new android.graphics.Paint();
         float topH;
@@ -366,6 +367,7 @@ public class MainActivity extends Activity implements ServiceConnection {
                     0x00000000, 0xFF000000, android.graphics.Shader.TileMode.CLAMP));
         }
         @Override protected void onDraw(android.graphics.Canvas c) {
+            if (noFade) { super.onDraw(c); return; }
             int n = c.saveLayer(0, 0, getWidth(), getHeight(), null);
             super.onDraw(c);
             c.drawRect(0, 0, getWidth(), topH, topP);          // velo suave arriba para que se lea la barra de estado
@@ -1157,7 +1159,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         /* portada a todo el ancho, que se funde con el fondo (estilo Apple Music) */
         final boolean ls = land();                                   // en horizontal: portada y controles a la izquierda, letra a la derecha
         final int paneW = ls ? (int) (dm.widthPixels * 0.42f) : dm.widthPixels;
-        final int heroH = Math.min(paneW, (int) (dm.heightPixels * (ls ? 0.45f : 0.5f)));
+        final int heroH = ls ? dp(40) : Math.min(paneW, (int) (dm.heightPixels * 0.5f));
         heroPx = heroH;
         if (ls) player.setPadding(0, 0, dm.widthPixels - paneW, 0);
         FrameLayout hero = new FrameLayout(this);
@@ -1169,10 +1171,13 @@ public class MainActivity extends Activity implements ServiceConnection {
             coverSearch(cur);
             return true;
         });
-        hero.addView(pArt, new FrameLayout.LayoutParams(MATCH, MATCH));
+        if (ls) ((FadeImage) pArt).noFade = true;
         View scrimTop = new View(this);
         scrimTop.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x99000000, 0x00000000}));
-        hero.addView(scrimTop, new FrameLayout.LayoutParams(MATCH, dp(170), Gravity.TOP));
+        if (!ls) {
+            hero.addView(pArt, new FrameLayout.LayoutParams(MATCH, MATCH));
+            hero.addView(scrimTop, new FrameLayout.LayoutParams(MATCH, dp(170), Gravity.TOP));
+        }
         heroTop = new LinearLayout(this);
         heroTop.setOrientation(LinearLayout.VERTICAL);
         heroTop.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -1185,18 +1190,20 @@ public class MainActivity extends Activity implements ServiceConnection {
         pSource.setShadowLayer(dp(3), 0, dp(1), 0x99000000);
         LinearLayout.LayoutParams psp = new LinearLayout.LayoutParams(MATCH, WRAP);
         psp.topMargin = dp(8);
+        if (ls) pSource.setVisibility(View.GONE);
         heroTop.addView(pSource, psp);
         heroTop.setOnClickListener(v -> closePlayer());
         hero.addView(heroTop, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP));
-        col.addView(hero, new LinearLayout.LayoutParams(MATCH, heroH));
+        col.addView(hero, new LinearLayout.LayoutParams(MATCH, ls ? WRAP : heroH));
         updateHeroScrim();
 
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(24), dp(28), dp(24), dp(14));
+        if (ls) body.setPadding(dp(20), dp(4), dp(20), dp(8));
+        else body.setPadding(dp(24), dp(28), dp(24), dp(14));
         col.addView(body, new LinearLayout.LayoutParams(MATCH, WRAP));
         player.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> {
-            int h = (b - t) - heroH;
+            int h = (b - t) - (ls ? hero.getHeight() : heroH);
             LinearLayout.LayoutParams blp = (LinearLayout.LayoutParams) body.getLayoutParams();
             if (h > dp(200) && blp.height != h) {
                 blp.height = h;
@@ -1207,10 +1214,22 @@ public class MainActivity extends Activity implements ServiceConnection {
         /* título, artista, corazón y más opciones */
         LinearLayout tr = new LinearLayout(this);
         tr.setGravity(Gravity.CENTER_VERTICAL);
+        if (ls) {                                   // horizontal: carátula pequeña y redondeada al lado del título (como Apple Music)
+            pArt.setOutlineProvider(new ViewOutlineProvider() {
+                @Override
+                public void getOutline(View v, Outline o) {
+                    o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(10));
+                }
+            });
+            pArt.setClipToOutline(true);
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(dp(76), dp(76));
+            cp.rightMargin = dp(12);
+            tr.addView(pArt, cp);
+        }
         LinearLayout tc = new LinearLayout(this);
         tc.setOrientation(LinearLayout.VERTICAL);
-        pTitle = one(tv("", 22, C_TXT, true));
-        pArtist = one(tv("", 18, 0x99FFFFFF, false));
+        pTitle = one(tv("", ls ? 19 : 22, C_TXT, true));
+        pArtist = one(tv("", ls ? 15 : 18, 0x99FFFFFF, false));
         tc.addView(pTitle);
         tc.addView(pArtist);
         tr.addView(tc, new LinearLayout.LayoutParams(0, WRAP, 1f));
@@ -1257,7 +1276,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         LinearLayout.LayoutParams lcp = new LinearLayout.LayoutParams(MATCH, WRAP);
         lcp.topMargin = dp(18);
         lcp.bottomMargin = dp(2);
-        body.addView(lyricsCard, lcp);
+        if (!ls) body.addView(lyricsCard, lcp);
 
         /* barra de tiempo gruesa */
         pSeek = new SeekBar(this);
