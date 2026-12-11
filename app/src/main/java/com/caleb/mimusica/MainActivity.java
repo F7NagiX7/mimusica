@@ -870,6 +870,7 @@ public class MainActivity extends Activity implements ServiceConnection {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        reopenPlayer = saved != null && saved.getBoolean("po", false);
         Fonts.load(this);
         winFade = new Fade(tint, C_BG, 0.6f);
         playerFade = new Fade(tint, C_BG, 0.65f);
@@ -911,7 +912,11 @@ public class MainActivity extends Activity implements ServiceConnection {
         player.setVisibility(View.GONE);
         buildLyricsFull();
         applyTopInset(topInset);
-        root.addView(lyrBox, new FrameLayout.LayoutParams(MATCH, MATCH));
+        if (land()) {
+            FrameLayout.LayoutParams lbp = new FrameLayout.LayoutParams((int) (getResources().getDisplayMetrics().widthPixels * 0.58f), MATCH);
+            lbp.gravity = Gravity.END;
+            root.addView(lyrBox, lbp);
+        } else root.addView(lyrBox, new FrameLayout.LayoutParams(MATCH, MATCH));
 
         setContentView(root);
         if (saved == null) {                       // al abrir la app: aparece con un fundido y un zoom suave
@@ -1150,8 +1155,11 @@ public class MainActivity extends Activity implements ServiceConnection {
         col.setPadding(0, 0, 0, dp(16));
 
         /* portada a todo el ancho, que se funde con el fondo (estilo Apple Music) */
-        final int heroH = Math.min(dm.widthPixels, (int) (dm.heightPixels * 0.5f));
+        final boolean ls = land();                                   // en horizontal: portada y controles a la izquierda, letra a la derecha
+        final int paneW = ls ? (int) (dm.widthPixels * 0.42f) : dm.widthPixels;
+        final int heroH = Math.min(paneW, (int) (dm.heightPixels * (ls ? 0.45f : 0.5f)));
         heroPx = heroH;
+        if (ls) player.setPadding(0, 0, dm.widthPixels - paneW, 0);
         FrameLayout hero = new FrameLayout(this);
         pArt = new FadeImage(this);
         pArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -1490,6 +1498,11 @@ public class MainActivity extends Activity implements ServiceConnection {
         lyrLines.setOrientation(LinearLayout.VERTICAL);
         lyrScroll.addView(lyrLines, new FrameLayout.LayoutParams(MATCH, WRAP));
         lyrBox.addView(lyrScroll, new LinearLayout.LayoutParams(MATCH, 0, 1f));
+        if (land()) {                      // la letra comparte el fondo del reproductor y no lleva cabecera propia
+            gh.setVisibility(View.GONE);
+            top.setVisibility(View.GONE);
+            lyrBox.setBackground(null);
+        }
         lyrBox.setVisibility(View.GONE);
     }
 
@@ -2025,11 +2038,45 @@ public class MainActivity extends Activity implements ServiceConnection {
         loadLyrics(c);
     }
 
+    boolean land() {
+        return getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+    }
+
+    /** En horizontal, la letra se ve a la derecha mientras el reproductor esté abierto. */
+    void landSync(boolean anim) {
+        if (!land() || lyrBox == null || player == null) return;
+        boolean want = playerOpen();
+        boolean vis = lyrBox.getVisibility() == View.VISIBLE;
+        if (want && !vis) {
+            lyrBox.animate().cancel();
+            lyrBox.setVisibility(View.VISIBLE);
+            if (anim) {
+                lyrBox.setTranslationY(root.getHeight() * 0.35f);
+                lyrBox.setAlpha(0f);
+                lyrBox.animate().translationY(0).alpha(1f).setStartDelay(0).setDuration(420).setInterpolator(EASE_OUT).start();
+            } else {
+                lyrBox.setTranslationY(0);
+                lyrBox.setAlpha(1f);
+            }
+            fullReady = false;
+            if (lyr != null) renderLyrics(true);
+            if (Store.flag(this, "awake", true)) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            startLyrFrames();
+        } else if (!want && vis) {
+            lyrBox.animate().cancel();
+            lyrBox.setVisibility(View.GONE);
+            lyrBox.setAlpha(1f);
+            lyrBox.setTranslationY(0);
+            getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+    }
+
     boolean lyricsOpen() {
         return lyrBox.getVisibility() == View.VISIBLE;
     }
 
     void openLyrics() {
+        if (land()) { landSync(true); return; }
         if (lyr == null) return;
         fullReady = false;
         lyrBox.setVisibility(View.VISIBLE);
@@ -2044,6 +2091,7 @@ public class MainActivity extends Activity implements ServiceConnection {
     }
 
     void closeLyrics() {
+        if (land()) return;                // en horizontal la letra va fija a la derecha mientras el reproductor está abierto
         lyrBox.animate().translationY(root.getHeight() * 0.35f).alpha(0f).setStartDelay(0).setDuration(280)
                 .setInterpolator(EASE_IN)
                 .withEndAction(() -> {
@@ -3324,6 +3372,15 @@ public class MainActivity extends Activity implements ServiceConnection {
         if (i == 0) rebuildHome(i != old);
     }
 
+    boolean reopenPlayer;
+
+    /** Al girar el teléfono la pantalla se reconstruye: se recuerda si el reproductor estaba abierto. */
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        try { out.putBoolean("po", player != null && playerOpen()); } catch (Throwable ignored) { }
+    }
+
     boolean playerOpen() {
         return player.getVisibility() == View.VISIBLE;
     }
@@ -3332,6 +3389,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         if (svc == null || svc.current() == null) return;
         player.animate().cancel();
         player.setVisibility(View.VISIBLE);
+        landSync(true);
         syncVolume();
         player.setTranslationY(root.getHeight() * 0.35f);
         player.setAlpha(0f);
@@ -3346,12 +3404,13 @@ public class MainActivity extends Activity implements ServiceConnection {
                 .withEndAction(() -> {
                     player.setVisibility(View.GONE);
                     player.setAlpha(1f);
+                    landSync(false);
                 }).start();
     }
 
     @Override
     public void onBackPressed() {
-        if (lyricsOpen()) closeLyrics();
+        if (lyricsOpen() && !land()) closeLyrics();
         else if (playerOpen()) closePlayer();
         else if (artistOpen()) closeArtist(true);
         else if (page != 0) showPage(0);
@@ -3668,6 +3727,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         svc.onChange = this::refresh;
         tryRestore();
         refresh();
+        if (reopenPlayer) { reopenPlayer = false; openPlayer(); }
     }
 
     /** Al abrir la app, deja la última canción en el minuto y segundo donde se quedó (en pausa). */
