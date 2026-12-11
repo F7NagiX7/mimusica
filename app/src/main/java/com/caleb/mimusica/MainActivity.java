@@ -530,7 +530,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         }
     }
 
-    int pale() { return 0xFFFFFFFF; }
+    int pale() { return 0xEBFFFFFF; }   // blanco al 92 %: deja ver el color del fondo, como la barra de BitChord
 
     GradientDrawable playerBg;
     GradientDrawable seekFill, volFill, lastFill;
@@ -560,12 +560,12 @@ public class MainActivity extends Activity implements ServiceConnection {
     /** Barra redondeada y gruesa: fondo claro y relleno sólido. */
     android.graphics.drawable.LayerDrawable barDrawable(int h, int fill) {
         GradientDrawable bgD = new GradientDrawable();
-        bgD.setColor(0x47FFFFFF);
-        bgD.setCornerRadius(h / 2f);
+        bgD.setColor(0x42FFFFFF);                  // 26 %
+        bgD.setCornerRadius(dp(40));
         bgD.setSize(-1, h);
         GradientDrawable fg = new GradientDrawable();
         fg.setColor(fill);
-        fg.setCornerRadius(h / 2f);
+        fg.setCornerRadius(dp(40));
         fg.setSize(-1, h);
         lastFill = fg;
         android.graphics.drawable.ClipDrawable clip =
@@ -579,6 +579,21 @@ public class MainActivity extends Activity implements ServiceConnection {
             ld.setLayerGravity(i, Gravity.CENTER_VERTICAL | Gravity.FILL_HORIZONTAL);
         }
         return ld;
+    }
+
+    /** La barra se engorda bajo el dedo y vuelve con un rebote suave, como la de BitChord (sin círculo). */
+    void growBar(final SeekBar sb, int fromDp, int toDp) {
+        if (sb == null || !(sb.getProgressDrawable() instanceof android.graphics.drawable.LayerDrawable)) return;
+        final android.graphics.drawable.LayerDrawable ld = (android.graphics.drawable.LayerDrawable) sb.getProgressDrawable();
+        android.animation.ValueAnimator va = android.animation.ValueAnimator.ofInt(dp(fromDp), dp(toDp));
+        va.setDuration(260);
+        va.setInterpolator(new android.view.animation.OvershootInterpolator(1.6f));
+        va.addUpdateListener(a -> {
+            int hh = (Integer) a.getAnimatedValue();
+            for (int i = 0; i < 2; i++) ld.setLayerHeight(i, Math.max(dp(2), hh));
+            sb.invalidate();
+        });
+        va.start();
     }
 
     /** Pone la barra de volumen según el volumen real del teléfono. */
@@ -1168,7 +1183,7 @@ public class MainActivity extends Activity implements ServiceConnection {
 
         /* barra de tiempo gruesa */
         pSeek = new SeekBar(this);
-        pSeek.setProgressDrawable(barDrawable(dp(6), pale()));
+        pSeek.setProgressDrawable(barDrawable(dp(7), pale()));
         seekFill = lastFill;
         GradientDrawable th = new GradientDrawable();
         th.setShape(GradientDrawable.OVAL);
@@ -1317,8 +1332,8 @@ public class MainActivity extends Activity implements ServiceConnection {
                 android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
                 if (am != null) am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, p, 0);
             }
-            @Override public void onStartTrackingTouch(SeekBar sb) { volDrag = true; }
-            @Override public void onStopTrackingTouch(SeekBar sb) { volDrag = false; }
+            @Override public void onStartTrackingTouch(SeekBar sb) { volDrag = true; growBar(sb, 6, 10); }
+            @Override public void onStopTrackingTouch(SeekBar sb) { volDrag = false; growBar(sb, 10, 6); }
         });
         pSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int p, boolean user) {
@@ -1327,9 +1342,10 @@ public class MainActivity extends Activity implements ServiceConnection {
                     pDur.setText("-" + fmt(Math.max(0, s.getMax() - p)));
                 }
             }
-            @Override public void onStartTrackingTouch(SeekBar s) { dragging = true; }
+            @Override public void onStartTrackingTouch(SeekBar s) { dragging = true; growBar(s, 7, 12); }
             @Override public void onStopTrackingTouch(SeekBar s) {
                 dragging = false;
+                growBar(s, 12, 7);
                 if (svc != null) svc.seekTo(s.getProgress());
             }
         });
