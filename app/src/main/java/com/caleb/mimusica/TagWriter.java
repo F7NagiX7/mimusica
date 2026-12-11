@@ -66,7 +66,11 @@ final class TagWriter {
                 if (back == null || back.isEmpty()) return ERROR;      // si no se puede leer de vuelta, no se escribe
             }
             if (kind == TagCore.MP4) {
-                if (!TagCore.mp4Ok(src, dst)) return ERROR;            // las cajas deben cuadrar y el audio (mdat) no cambia
+                java.util.Set<String> gone = new java.util.HashSet<>();
+                if (ed.title != null && ed.title.isEmpty()) gone.add("©nam");
+                if (ed.artist != null && ed.artist.isEmpty()) gone.add("©ART");
+                if (ed.album != null && ed.album.isEmpty()) gone.add("©alb");
+                if (!TagCore.mp4Ok(src, dst, gone)) return ERROR;      // cajas cuadradas, audio igual y ninguna etiqueta perdida
             } else if (!sameTail(src, dst)) return ERROR;              // el audio tiene que quedar idéntico
             try (OutputStream o = cr.openOutputStream(uri, "wt"); FileInputStream f = new FileInputStream(dst)) {
                 if (o == null) return ERROR;

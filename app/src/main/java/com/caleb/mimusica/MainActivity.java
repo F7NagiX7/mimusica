@@ -1816,11 +1816,17 @@ public class MainActivity extends Activity implements ServiceConnection {
     void editTags(final Track t) {
         final EditText et = new EditText(this);
         et.setHint("Título");
-        et.setText(t.title.equals("Sin título") ? "" : t.title);
+        String preT = t.title.equals("Sin título") ? "" : t.title, preA = t.artist.equals("Artista desconocido") ? "" : t.artist;
+        int dash = preT.indexOf(" - ");
+        if (preA.isEmpty() && dash > 0 && dash < preT.length() - 3) {        // «Artista - Título» en el nombre: se propone separado
+            preA = preT.substring(0, dash).trim();
+            preT = preT.substring(dash + 3).trim();
+        }
+        et.setText(preT);
         et.setSingleLine(true);
         final EditText ea = new EditText(this);
         ea.setHint("Artista");
-        ea.setText(t.artist.equals("Artista desconocido") ? "" : t.artist);
+        ea.setText(preA);
         ea.setSingleLine(true);
         final EditText eb = new EditText(this);
         eb.setHint("Álbum");

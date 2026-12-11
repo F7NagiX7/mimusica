@@ -482,13 +482,19 @@ final class TagCore {
         in.seek(moovPos);
         in.readFully(moov);
         java.util.List<Box> mc = boxes(moov, 8, moov.length);
-        Box udta = find(mc, "udta");
+        Box udta = null;                                                // la 'udta' que lleva las etiquetas (puede haber varias)
+        for (Box x : mc) {
+            if (!x.type.equals("udta")) continue;
+            if (find(boxes(x.data, 0, x.data.length), "meta") != null) { udta = x; break; }
+            if (udta == null) udta = x;
+        }
         java.util.List<Box> uc = udta == null ? new java.util.ArrayList<Box>() : boxes(udta.data, 0, udta.data.length);
         Box meta = find(uc, "meta");
         java.util.List<Box> metaKids = new java.util.ArrayList<>();
         java.util.List<Box> ilst = new java.util.ArrayList<>();
         if (meta != null && meta.data.length >= 4) {
-            for (Box x : boxes(meta.data, 4, meta.data.length)) {
+            int hdr = be32(meta.data, 0) == 0 ? 4 : 0;                  // algunas herramientas escriben 'meta' sin versión/flags
+            for (Box x : boxes(meta.data, hdr, meta.data.length)) {
                 if (x.type.equals("ilst")) ilst.addAll(boxes(x.data, 0, x.data.length));
                 else if (!x.type.equals("free")) metaKids.add(x);
             }
@@ -513,8 +519,12 @@ final class TagCore {
         for (Box x : uc) if (!x.type.equals("meta")) nuc.add(x);
         nuc.add(new Box("meta", metaData));
         java.util.List<Box> nm = new java.util.ArrayList<>();
-        for (Box x : mc) if (!x.type.equals("udta")) nm.add(x);
-        nm.add(new Box("udta", ser(nuc)));
+        boolean put = false;
+        for (Box x : mc) {
+            if (x == udta) { nm.add(new Box("udta", ser(nuc))); put = true; }
+            else nm.add(x);
+        }
+        if (!put) nm.add(new Box("udta", ser(nuc)));
         byte[] body = ser(nm);
         byte[] nmoov = new byte[8 + body.length];
         putBe32(nmoov, 0, nmoov.length);
@@ -536,10 +546,60 @@ final class TagCore {
     }
 
     /** Comprobación del resultado: las cajas deben cuadrar con el tamaño del archivo y el audio (mdat) no cambia. */
-    static boolean mp4Ok(File src, File dst) {
+    static boolean mp4Ok(File src, File dst) { return mp4Ok(src, dst, java.util.Collections.<String>emptySet()); }
+
+    /** Tipos de elementos (©nam, ©ART, covr…) de la lista de etiquetas del archivo, en cualquier sitio del moov. */
+    static java.util.Set<String> ilstTypes(File f) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        try (RandomAccessFile in = new RandomAccessFile(f, "r")) {
+            long len = in.length(), p = 0;
+            byte[] h = new byte[8];
+            while (p + 8 <= len) {
+                in.seek(p);
+                in.readFully(h);
+                long sz = be32(h, 0);
+                if (sz == 1) { byte[] x = new byte[8]; in.readFully(x); sz = (be32(x, 0) << 32) | be32(x, 4); }
+                else if (sz == 0) sz = len - p;
+                if (sz < 8 || p + sz > len) break;
+                if (t4(h, 4).equals("moov") && sz <= (64L << 20)) {
+                    byte[] m = new byte[(int) sz];
+                    in.seek(p);
+                    in.readFully(m);
+                    walkIlst(m, 8, m.length, out, 0);
+                }
+                p += sz;
+            }
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    private static void walkIlst(byte[] b, int from, int to, java.util.Set<String> out, int depth) {
+        if (depth > 8) return;
+        for (Box x : boxes(b, from, to)) {
+            if (x.type.equals("ilst")) {
+                for (Box it : boxes(x.data, 0, x.data.length)) out.add(it.type);
+            } else if (x.type.equals("udta") || x.type.equals("trak") || x.type.equals("mdia") || x.type.equals("minf") || x.type.equals("stbl")) {
+                walkIlst(x.data, 0, x.data.length, out, depth + 1);
+            } else if (x.type.equals("meta") && x.data.length >= 4) {
+                walkIlst(x.data, be32(x.data, 0) == 0 ? 4 : 0, x.data.length, out, depth + 1);
+            }
+        }
+    }
+
+    static boolean mp4Ok(File src, File dst, java.util.Set<String> removed) {
         try (RandomAccessFile a = new RandomAccessFile(src, "r"); RandomAccessFile b = new RandomAccessFile(dst, "r")) {
             long ma = mdatSize(a), mb = mdatSize(b);
-            return ma > 0 && ma == mb;
+            if (!(ma > 0 && ma == mb)) { why = "el audio cambiaría de tamaño"; return false; }
+            java.util.Set<String> before = ilstTypes(src), after = ilstTypes(dst);
+            for (String t : before) {
+                if (t.equals("©nam") || t.equals("©ART") || t.equals("©alb") || t.equals("©lyr") || t.equals("covr")) continue;
+                if (!after.contains(t)) { why = "se perdería la etiqueta " + t; return false; }
+            }
+            // título/artista/álbum que ya existían no pueden desaparecer si no se pidió cambiarlos
+            for (String t : new String[]{"©nam", "©ART", "©alb"}) {
+                if (before.contains(t) && !after.contains(t) && !removed.contains(t)) { why = "se perdería la etiqueta " + t; return false; }
+            }
+            return true;
         } catch (Exception e) {
             return false;
         }
