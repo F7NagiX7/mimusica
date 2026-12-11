@@ -682,6 +682,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         if (mainCol != null) mainCol.setPadding(0, t, 0, 0);
         if (heroTop != null) heroTop.setPadding(dp(16), t + dp(10), dp(16), dp(10));
         if (lyrBox != null) lyrBox.setPadding(0, t, 0, 0);
+        if (land() && player != null) player.setPadding(0, t, player.getPaddingRight(), 0);
     }
 
     void applyAccent() {
@@ -918,6 +919,12 @@ public class MainActivity extends Activity implements ServiceConnection {
             FrameLayout.LayoutParams lbp = new FrameLayout.LayoutParams((int) (getResources().getDisplayMetrics().widthPixels * 0.58f), MATCH);
             lbp.gravity = Gravity.END;
             root.addView(lyrBox, lbp);
+            landX = tv("✕", 20, 0xCCFFFFFF, true);
+            landX.setPadding(dp(14), dp(8), dp(14), dp(8));
+            landX.setOnClickListener(v -> closePlayer());
+            landX.setVisibility(View.GONE);
+            FrameLayout.LayoutParams xp = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP | Gravity.START);
+            root.addView(landX, xp);
         } else root.addView(lyrBox, new FrameLayout.LayoutParams(MATCH, MATCH));
 
         setContentView(root);
@@ -1195,6 +1202,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         heroTop.setOnClickListener(v -> closePlayer());
         hero.addView(heroTop, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP));
         col.addView(hero, new LinearLayout.LayoutParams(MATCH, ls ? WRAP : heroH));
+        if (ls) hero.setVisibility(View.GONE);      // en horizontal no hay franja de cabecera: el cierre es la ✕ de arriba
         updateHeroScrim();
 
         LinearLayout body = new LinearLayout(this);
@@ -1222,7 +1230,7 @@ public class MainActivity extends Activity implements ServiceConnection {
                 }
             });
             pArt.setClipToOutline(true);
-            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(dp(76), dp(76));
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(dp(96), dp(96));
             cp.rightMargin = dp(12);
             tr.addView(pArt, cp);
         }
@@ -1309,13 +1317,15 @@ public class MainActivity extends Activity implements ServiceConnection {
         ImageButton prev = ib(R.drawable.ic_rew, 0xFFFFFFFF);
         pPlay = ib(R.drawable.ic_play, 0xFFFFFFFF);
         ImageButton next = ib(R.drawable.ic_ffw, 0xFFFFFFFF);
-        prev.setPadding(dp(20), dp(20), dp(20), dp(20));
-        next.setPadding(dp(20), dp(20), dp(20), dp(20));
-        pPlay.setPadding(dp(14), dp(14), dp(14), dp(14));
+        final int pq = ls ? dp(13) : dp(20), pl = ls ? dp(10) : dp(14);
+        prev.setPadding(pq, pq, pq, pq);
+        next.setPadding(pq, pq, pq, pq);
+        pPlay.setPadding(pl, pl, pl, pl);
         playBg = new GradientDrawable();          // ya no se dibuja; se conserva para el color de acento
-        ctl.addView(prev, new LinearLayout.LayoutParams(0, dp(80), 1f));
-        ctl.addView(pPlay, new LinearLayout.LayoutParams(0, dp(80), 1f));
-        ctl.addView(next, new LinearLayout.LayoutParams(0, dp(80), 1f));
+        final int chh = ls ? dp(56) : dp(80);
+        ctl.addView(prev, new LinearLayout.LayoutParams(0, chh, 1f));
+        ctl.addView(pPlay, new LinearLayout.LayoutParams(0, chh, 1f));
+        ctl.addView(next, new LinearLayout.LayoutParams(0, chh, 1f));
         LinearLayout.LayoutParams cpp = new LinearLayout.LayoutParams(MATCH, WRAP);
         cpp.topMargin = dp(8);
         body.addView(ctl, cpp);
@@ -1360,16 +1370,31 @@ public class MainActivity extends Activity implements ServiceConnection {
         lyBtn.setOnClickListener(v -> { if (lyr == null) fetchOnline(); else openLyrics(); });
         pShuf = ib(R.drawable.ic_shuffle, 0xCCFFFFFF);
         pRep = ib(R.drawable.ic_repeat, 0xCCFFFFFF);
-        bot.addView(lyBtn, new LinearLayout.LayoutParams(0, dp(48), 1f));
-        bot.addView(pShuf, new LinearLayout.LayoutParams(0, dp(48), 1f));
-        bot.addView(pRep, new LinearLayout.LayoutParams(0, dp(48), 1f));
-        bot.addView(pHeart, new LinearLayout.LayoutParams(0, dp(48), 1f));
-        LinearLayout.LayoutParams botp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        botp.topMargin = dp(4);
-        body.addView(bot, botp);
-        TextView outTxt = tv("Este teléfono", 12, 0x80FFFFFF, false);
-        outTxt.setGravity(Gravity.CENTER);
-        body.addView(outTxt, new LinearLayout.LayoutParams(MATCH, WRAP));
+        if (!ls) {
+            bot.addView(lyBtn, new LinearLayout.LayoutParams(0, dp(48), 1f));
+            bot.addView(pShuf, new LinearLayout.LayoutParams(0, dp(48), 1f));
+            bot.addView(pRep, new LinearLayout.LayoutParams(0, dp(48), 1f));
+            bot.addView(pHeart, new LinearLayout.LayoutParams(0, dp(48), 1f));
+            LinearLayout.LayoutParams botp = new LinearLayout.LayoutParams(MATCH, WRAP);
+            botp.topMargin = dp(4);
+            body.addView(bot, botp);
+            TextView outTxt = tv("Este teléfono", 12, 0x80FFFFFF, false);
+            outTxt.setGravity(Gravity.CENTER);
+            body.addView(outTxt, new LinearLayout.LayoutParams(MATCH, WRAP));
+        } else {                           // como Apple Music: aleatorio y repetir a los lados de los controles, corazón junto a «más»
+            pShuf.setPadding(dp(13), dp(13), dp(13), dp(13));
+            pRep.setPadding(dp(13), dp(13), dp(13), dp(13));
+            ctl.addView(pShuf, 0, new LinearLayout.LayoutParams(0, dp(56), 1f));
+            ctl.addView(pRep, new LinearLayout.LayoutParams(0, dp(56), 1f));
+            GradientDrawable hb = new GradientDrawable();
+            hb.setShape(GradientDrawable.OVAL);
+            hb.setColor(0xB32A2A32);
+            pHeart.setBackground(hb);
+            pHeart.setPadding(dp(8), dp(8), dp(8), dp(8));
+            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(34), dp(34));
+            hlp.leftMargin = dp(8);
+            tr.addView(pHeart, Math.max(0, tr.getChildCount() - 1), hlp);
+        }
 
         /* a continuación */
         nextCard = new LinearLayout(this);
@@ -2066,6 +2091,11 @@ public class MainActivity extends Activity implements ServiceConnection {
         if (!land() || lyrBox == null || player == null) return;
         boolean want = playerOpen();
         boolean vis = lyrBox.getVisibility() == View.VISIBLE;
+        if (landX != null) {
+            landX.setVisibility(want ? View.VISIBLE : View.GONE);
+            FrameLayout.LayoutParams xp = (FrameLayout.LayoutParams) landX.getLayoutParams();
+            if (xp.topMargin != topInset) { xp.topMargin = topInset; landX.setLayoutParams(xp); }
+        }
         if (want && !vis) {
             lyrBox.animate().cancel();
             lyrBox.setVisibility(View.VISIBLE);
@@ -2272,7 +2302,8 @@ public class MainActivity extends Activity implements ServiceConnection {
     final Runnable lyrFrame = new Runnable() {
         @Override
         public void run() {
-            if (!lyricsOpen() || lyr == null || svc == null) return;
+            if (!lyricsOpen() || svc == null) return;
+            if (lyr == null) { lyrBox.postDelayed(this, 250); return; }   // en horizontal la letra puede llegar después
             int idx = lyr.times == null ? -1 : lyr.indexAt(svc.pos() + lyrOff);
             renderFull(idx);
             if (lyr.times != null) karaoke();
@@ -3392,6 +3423,7 @@ public class MainActivity extends Activity implements ServiceConnection {
     }
 
     boolean reopenPlayer;
+    TextView landX;
 
     /** Al girar el teléfono la pantalla se reconstruye: se recuerda si el reproductor estaba abierto. */
     @Override
