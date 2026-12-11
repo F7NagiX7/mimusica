@@ -400,15 +400,16 @@ public class MainActivity extends Activity implements ServiceConnection {
     /* ===== Fondo del reproductor: desenfoque gaussiano + progresivo + degradado dinámico + superposición ===== */
     final ExecutorService blurEx = Executors.newSingleThreadExecutor();
     int blurTok = 0, heroPx = 0;
-    Bitmap blurSrc;
+    Bitmap blurSrc, blurRes;
+    boolean barTinted;
     android.graphics.drawable.Drawable blurDraw, bgShown;
 
     void setBlur(final Bitmap b) {
         if (Looper.myLooper() != Looper.getMainLooper()) { h.post(() -> setBlur(b)); return; }
         if (player == null) return;
         final int tok = ++blurTok;
-        if (b == null || b.isRecycled()) { blurSrc = null; blurDraw = null; crossTo(playerBg, tok); return; }
-        if (b == blurSrc && blurDraw != null) { crossTo(blurDraw, tok); return; }
+        if (b == null || b.isRecycled()) { blurSrc = null; blurDraw = null; blurRes = null; tintBars(null); crossTo(playerBg, tok); return; }
+        if (b == blurSrc && blurDraw != null) { tintBars(blurRes); crossTo(blurDraw, tok); return; }
         DisplayMetrics dm = getResources().getDisplayMetrics();
         final int sw = dm.widthPixels, sh = dm.heightPixels;
         final float hf = Math.min(0.8f, (heroPx > 0 ? heroPx : Math.min(sw, (int) (sh * 0.5f))) / (float) sh);
@@ -425,16 +426,68 @@ public class MainActivity extends Activity implements ServiceConnection {
             final Bitmap res = out;
             h.post(() -> {
                 if (tok != blurTok) return;
-                if (res == null) { crossTo(playerBg, tok); return; }
+                if (res == null) { tintBars(null); crossTo(playerBg, tok); return; }
                 android.graphics.drawable.BitmapDrawable bd = new android.graphics.drawable.BitmapDrawable(getResources(), res);
                 bd.setFilterBitmap(true);
                 bd.setDither(true);
                 bd.setGravity(Gravity.FILL);
                 blurSrc = b;
                 blurDraw = bd;
+                blurRes = res;
+                tintBars(res);
                 crossTo(bd, tok);
             });
         });
+    }
+
+    /** Posición vertical (0..1) de una vista dentro del reproductor; si aún no tiene medidas, la de reserva. */
+    float barFrac(View v, float fallback) {
+        try {
+            if (v == null || player == null || v.getHeight() == 0 || player.getHeight() == 0) return fallback;
+            int[] a = new int[2], b = new int[2];
+            v.getLocationInWindow(a);
+            player.getLocationInWindow(b);
+            float f = (a[1] - b[1] + v.getHeight() / 2f) / player.getHeight();
+            return f > 0f && f < 1f ? f : fallback;
+        } catch (Throwable e) { return fallback; }
+    }
+
+    /**
+     * Las barras toman el color del fondo que tienen detrás (como en BitChord): se lee la fila del fondo a la altura de
+     * cada barra, se aclara y se baja un poco el color. Sin fondo de carátula vuelven a blanco.
+     */
+    void tintBars(Bitmap bm) {
+        if (seekFill == null || volFill == null) return;
+        if (bm == null || bm.isRecycled()) {
+            barTinted = false;
+            seekFill.setColor(pale());
+            volFill.setColor(pale());
+            return;
+        }
+        barTinted = true;
+        tintOne(seekFill, bm, barFrac(pSeek, 0.645f));
+        tintOne(volFill, bm, barFrac(volSeek, 0.886f));
+    }
+
+    void tintOne(GradientDrawable g, Bitmap bm, float yf) {
+        int W = bm.getWidth(), H = bm.getHeight();
+        int y = Math.max(0, Math.min(H - 1, Math.round(yf * (H - 1))));
+        final int n = 8;
+        int[] cs = new int[n];
+        float[] hsv = new float[3];
+        for (int i = 0; i < n; i++) {
+            int x = Math.round(i * (W - 1) / (n - 1f)), r = 0, gg = 0, bb = 0, k = 0;
+            for (int dx = -3; dx <= 3; dx++) {
+                int px = bm.getPixel(Math.max(0, Math.min(W - 1, x + dx)), y);
+                r += (px >> 16) & 255; gg += (px >> 8) & 255; bb += px & 255; k++;
+            }
+            Color.colorToHSV(0xFF000000 | ((r / k) << 16) | ((gg / k) << 8) | (bb / k), hsv);
+            hsv[1] *= 0.6f;
+            hsv[2] = Math.min(0.95f, 0.55f + 1.4f * hsv[2]);
+            cs[i] = (Color.HSVToColor(hsv) & 0x00FFFFFF) | 0xF2000000;
+        }
+        g.setOrientation(GradientDrawable.Orientation.LEFT_RIGHT);
+        g.setColors(cs);
     }
 
     /** Cambio suave de fondo (fundido de 450 ms); después se aplana para no encadenar transiciones. */
@@ -618,8 +671,10 @@ public class MainActivity extends Activity implements ServiceConnection {
         if (playBg == null) return;
         playBg.setColor(acc);
         miniFill.setBackgroundColor(acc);
-        if (seekFill != null) seekFill.setColor(pale());
-        if (volFill != null) volFill.setColor(pale());
+        if (!barTinted) {
+            if (seekFill != null) seekFill.setColor(pale());
+            if (volFill != null) volFill.setColor(pale());
+        }
         if (pCur != null) {
             pCur.setTextColor(0xD9FFFFFF);
             pDur.setTextColor(0xD9FFFFFF);
