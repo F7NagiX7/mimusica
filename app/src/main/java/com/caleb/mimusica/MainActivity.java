@@ -1210,7 +1210,7 @@ public class MainActivity extends Activity implements ServiceConnection {
 
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        if (ls) body.setPadding(dp(24), dp(4), dp(24), dp(6));
+        if (ls) body.setPadding((paneW - landCover()) / 2, dp(4), (paneW - landCover()) / 2, dp(6));
         else body.setPadding(dp(24), dp(28), dp(24), dp(14));
         col.addView(body, new LinearLayout.LayoutParams(MATCH, WRAP));
         player.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> {
@@ -1311,7 +1311,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         times.addView(pCur);
         times.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
         times.addView(pDur);
-        body.addView(times, new LinearLayout.LayoutParams(MATCH, WRAP));
+        if (!ls) body.addView(times, new LinearLayout.LayoutParams(MATCH, WRAP));
         body.addView(new View(this), new LinearLayout.LayoutParams(MATCH, 0, 1.2f));
 
         /* controles grandes, sin fondo */
@@ -1363,7 +1363,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         vol.addView(vh, new LinearLayout.LayoutParams(dp(22), dp(22)));
         LinearLayout.LayoutParams volp = new LinearLayout.LayoutParams(MATCH, WRAP);
         volp.topMargin = dp(6);
-        body.addView(vol, volp);
+        if (!ls) body.addView(vol, volp);
         body.addView(new View(this), new LinearLayout.LayoutParams(MATCH, 0, 0.4f));
 
         /* fila de abajo: letra, aleatorio y repetir */
@@ -2089,12 +2089,14 @@ public class MainActivity extends Activity implements ServiceConnection {
     int landCover() {
         DisplayMetrics d = getResources().getDisplayMetrics();
         int h = Math.min(d.heightPixels, d.widthPixels);
-        return Math.max(dp(90), Math.min(dp(250), h - dp(214)));
+        int byPane = (int) (Math.max(d.heightPixels, d.widthPixels) * 0.52f) - dp(48);
+        return Math.max(dp(90), Math.min(Math.min(dp(260), byPane), h - dp(168)));
     }
 
     /** Horizontal: ancho de la columna izquierda (portada + 24 dp de margen a cada lado). */
     int landPane() {
-        return landCover() + dp(48);
+        DisplayMetrics d = getResources().getDisplayMetrics();
+        return (int) (Math.max(d.heightPixels, d.widthPixels) * 0.52f);   // mitad izquierda: portada centrada; mitad derecha: letra
     }
 
     boolean land() {
