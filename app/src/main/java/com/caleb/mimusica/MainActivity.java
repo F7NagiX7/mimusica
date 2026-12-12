@@ -916,7 +916,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         buildLyricsFull();
         applyTopInset(topInset);
         if (land()) {
-            FrameLayout.LayoutParams lbp = new FrameLayout.LayoutParams((int) (getResources().getDisplayMetrics().widthPixels * 0.58f), MATCH);
+            FrameLayout.LayoutParams lbp = new FrameLayout.LayoutParams(getResources().getDisplayMetrics().widthPixels - landPane(), MATCH);
             lbp.gravity = Gravity.END;
             root.addView(lyrBox, lbp);
             landX = tv("✕", 20, 0xCCFFFFFF, true);
@@ -1168,7 +1168,7 @@ public class MainActivity extends Activity implements ServiceConnection {
 
         /* portada a todo el ancho, que se funde con el fondo (estilo Apple Music) */
         final boolean ls = land();                                   // en horizontal: portada y controles a la izquierda, letra a la derecha
-        final int paneW = ls ? (int) (dm.widthPixels * 0.42f) : dm.widthPixels;
+        final int paneW = ls ? landPane() : dm.widthPixels;
         final int heroH = ls ? dp(40) : Math.min(paneW, (int) (dm.heightPixels * 0.5f));
         heroPx = heroH;
         if (ls) player.setPadding(0, 0, dm.widthPixels - paneW, 0);
@@ -1210,11 +1210,11 @@ public class MainActivity extends Activity implements ServiceConnection {
 
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        if (ls) body.setPadding(dp(20), dp(2), dp(20), dp(4));
+        if (ls) body.setPadding(dp(24), dp(4), dp(24), dp(6));
         else body.setPadding(dp(24), dp(28), dp(24), dp(14));
         col.addView(body, new LinearLayout.LayoutParams(MATCH, WRAP));
         player.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> {
-            int h = (b - t) - (ls ? hero.getHeight() : heroH);
+            int h = (b - t) - (ls ? player.getPaddingTop() + player.getPaddingBottom() : heroH);
             LinearLayout.LayoutParams blp = (LinearLayout.LayoutParams) body.getLayoutParams();
             if (h > dp(200) && blp.height != h) {
                 blp.height = h;
@@ -1233,14 +1233,14 @@ public class MainActivity extends Activity implements ServiceConnection {
                 }
             });
             pArt.setClipToOutline(true);
-            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(dp(80), dp(80));
-            cp.rightMargin = dp(12);
-            tr.addView(pArt, cp);
+            int cs = landCover();
+            body.addView(pArt, new LinearLayout.LayoutParams(cs, cs));
+            body.addView(new View(this), new LinearLayout.LayoutParams(MATCH, 0, 0.5f));
         }
         LinearLayout tc = new LinearLayout(this);
         tc.setOrientation(LinearLayout.VERTICAL);
-        pTitle = one(tv("", ls ? 19 : 22, C_TXT, true));
-        pArtist = one(tv("", ls ? 15 : 18, 0x99FFFFFF, false));
+        pTitle = one(tv("", ls ? 17 : 22, C_TXT, true));
+        pArtist = one(tv("", ls ? 14 : 18, 0x99FFFFFF, false));
         tc.addView(pTitle);
         tc.addView(pArtist);
         tr.addView(tc, new LinearLayout.LayoutParams(0, WRAP, 1f));
@@ -2085,6 +2085,18 @@ public class MainActivity extends Activity implements ServiceConnection {
         loadLyrics(c);
     }
 
+    /** Horizontal: lado de la portada cuadrada (cabe en la altura de la pantalla junto con título, barras y controles). */
+    int landCover() {
+        DisplayMetrics d = getResources().getDisplayMetrics();
+        int h = Math.min(d.heightPixels, d.widthPixels);
+        return Math.max(dp(90), Math.min(dp(250), h - dp(214)));
+    }
+
+    /** Horizontal: ancho de la columna izquierda (portada + 24 dp de margen a cada lado). */
+    int landPane() {
+        return landCover() + dp(48);
+    }
+
     boolean land() {
         return getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
     }
@@ -2306,7 +2318,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         @Override
         public void run() {
             if (!lyricsOpen() || svc == null) return;
-            if (lyr == null) { lyrBox.postDelayed(this, 250); return; }   // en horizontal la letra puede llegar después
+            if (lyr == null) { if (land()) lyrBox.postDelayed(this, 250); return; }   // en horizontal la letra puede llegar después
             int idx = lyr.times == null ? -1 : lyr.indexAt(svc.pos() + lyrOff);
             renderFull(idx);
             if (lyr.times != null) karaoke();
@@ -2371,7 +2383,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         lines = new LyrLine[n];
         int H = getResources().getDisplayMetrics().heightPixels;
         View top = new View(this);
-        lyrLines.addView(top, new LinearLayout.LayoutParams(MATCH, (int) (H * 0.16f)));
+        lyrLines.addView(top, new LinearLayout.LayoutParams(MATCH, (int) (H * (land() ? 0.3f : 0.16f))));
         boolean sync = lyr.times != null;
         java.util.regex.Pattern word = java.util.regex.Pattern.compile("\\S+");
         for (int i = 0; i < n; i++) {
@@ -2442,7 +2454,7 @@ public class MainActivity extends Activity implements ServiceConnection {
 
     int scrollFor(int idx) {
         if (idx < 0 || idx >= lines.length) return 0;
-        return Math.max(0, lines[idx].getTop() - (int) (lyrScroll.getHeight() * 0.1f));
+        return Math.max(0, lines[idx].getTop() - (int) (lyrScroll.getHeight() * (land() ? 0.3f : 0.1f)));
     }
 
     /** Cambio de línea: todo se mueve junto y suave (brillo, tamaño, desenfoque y desplazamiento). */
@@ -4006,7 +4018,8 @@ public class MainActivity extends Activity implements ServiceConnection {
             miniSub.setText(t.artist);
             Art.bind(this, miniArt, t, 128);
             pTitle.setText(t.title);
-            pArtist.setText(t.artist);
+            pArtist.setText(land() && t.album != null && !t.album.trim().isEmpty() && !t.album.startsWith("<")
+                    ? t.artist + " — " + t.album : t.artist);
             pSource.setText("Reproduciendo desde " + svc.source);
             Art.bind(this, pArt, t, 1000);
             if (t.id != themeFor) {
