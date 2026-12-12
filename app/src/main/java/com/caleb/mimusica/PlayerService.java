@@ -69,6 +69,40 @@ public class PlayerService extends Service
     private ArrayList<Track> queue = new ArrayList<>();
     private int idx = -1;
     private MediaPlayer mp;
+    private int prefOut = 0;                       // salida elegida por el usuario (0 = automática)
+
+    /** Elige por dónde suena la música (teléfono o audífonos); null = que decida Android. */
+    void setOutput(android.media.AudioDeviceInfo d) {
+        prefOut = d == null ? 0 : d.getId();
+        applyOut();
+    }
+
+    private void applyOut() {
+        if (android.os.Build.VERSION.SDK_INT < 28 || mp == null) return;
+        try {
+            android.media.AudioDeviceInfo t = null;
+            if (prefOut != 0) {
+                android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+                for (android.media.AudioDeviceInfo d : am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)) {
+                    if (d.getId() == prefOut) t = d;
+                }
+            }
+            mp.setPreferredDevice(t);
+        } catch (Throwable ignored) { }
+    }
+
+    /** ¿El usuario eligió «Este teléfono» y está conectado? */
+    boolean phoneForced() {
+        if (prefOut == 0) return false;
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+            for (android.media.AudioDeviceInfo d : am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)) {
+                if (d.getId() == prefOut) return d.getType() == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                        || d.getType() == android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE;
+            }
+        } catch (Throwable ignored) { }
+        return false;
+    }
     private final Normalizer norm = new Normalizer();
     private final java.util.concurrent.ExecutorService normEx = java.util.concurrent.Executors.newSingleThreadExecutor();
 
@@ -379,6 +413,7 @@ public class PlayerService extends Service
         try {
             mp = new MediaPlayer();
             mp.setAudioAttributes(attrs);
+            applyOut();
             mp.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
             mp.setOnCompletionListener(this);
             mp.setOnErrorListener(this);
@@ -417,6 +452,7 @@ public class PlayerService extends Service
         try {
             mp = new MediaPlayer();
             mp.setAudioAttributes(attrs);
+            applyOut();
             mp.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
             mp.setOnCompletionListener(this);
             mp.setOnErrorListener(this);
@@ -572,6 +608,7 @@ public class PlayerService extends Service
             if (mp != null) mp.release(); // una sola canción en memoria a la vez
             mp = new MediaPlayer();
             mp.setAudioAttributes(attrs);
+            applyOut();
             mp.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
             mp.setOnCompletionListener(this);
             mp.setOnErrorListener(this);

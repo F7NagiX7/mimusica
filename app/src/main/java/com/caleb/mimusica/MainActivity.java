@@ -1375,12 +1375,16 @@ public class MainActivity extends Activity implements ServiceConnection {
         pRep = ib(R.drawable.ic_repeat, 0xCCFFFFFF);
         if (!ls) {
             bot.addView(lyBtn, new LinearLayout.LayoutParams(0, dp(48), 1f));
+            outBtn = ib(R.drawable.ic_out_phone, 0xCCFFFFFF);
+            outBtn.setOnClickListener(v -> showOutput());
+            bot.addView(outBtn, new LinearLayout.LayoutParams(0, dp(48), 1f));
             bot.addView(pHeart, new LinearLayout.LayoutParams(0, dp(48), 1f));
             LinearLayout.LayoutParams botp = new LinearLayout.LayoutParams(MATCH, WRAP);
             botp.topMargin = dp(4);
             body.addView(bot, botp);
             outTxt = tv("Este teléfono", 12, 0x80FFFFFF, false);
             outTxt.setGravity(Gravity.CENTER);
+            outTxt.setOnClickListener(v -> showOutput());
             body.addView(outTxt, new LinearLayout.LayoutParams(MATCH, WRAP));
         } else {                           // como Apple Music: aleatorio y repetir a los lados de los controles, corazón junto a «más»
             GradientDrawable hb = new GradientDrawable();
@@ -3435,9 +3439,11 @@ public class MainActivity extends Activity implements ServiceConnection {
 
     boolean reopenPlayer;
     TextView outTxt;
+    ImageButton outBtn;
 
     /** Nombre de la salida de audio activa (audífonos Bluetooth, cable, USB…) o «Este teléfono». */
     String outName() {
+        if (svc != null && svc.phoneForced()) return "Este teléfono";
         try {
             android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
             for (android.media.AudioDeviceInfo d : am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)) {
@@ -3456,7 +3462,157 @@ public class MainActivity extends Activity implements ServiceConnection {
     }
 
     void updateOut() {
-        if (outTxt != null) outTxt.setText(outName());
+        String n = outName();
+        if (outTxt != null) outTxt.setText(n);
+        if (outBtn != null) outBtn.setImageResource(n.equals("Este teléfono") ? R.drawable.ic_out_phone : R.drawable.ic_out_buds);
+    }
+
+    /** Salidas externas conectadas (audífonos, cable, USB). */
+    java.util.ArrayList<android.media.AudioDeviceInfo> outDevices() {
+        java.util.ArrayList<android.media.AudioDeviceInfo> l = new java.util.ArrayList<>();
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+            for (android.media.AudioDeviceInfo d : am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)) {
+                int ty = d.getType();
+                if (ty == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || ty == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET
+                        || ty == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES || ty == android.media.AudioDeviceInfo.TYPE_USB_HEADSET
+                        || ty == android.media.AudioDeviceInfo.TYPE_HEARING_AID
+                        || (android.os.Build.VERSION.SDK_INT >= 31 && ty == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET)) l.add(d);
+            }
+        } catch (Throwable ignored) { }
+        return l;
+    }
+
+    View outRow(int icon, String title, String sub, boolean on, View.OnClickListener ck) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), dp(10), dp(16), dp(10));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(on ? 0xFF3A3D44 : 0xFF2B2D33);
+        bg.setCornerRadius(dp(16));
+        row.setBackground(bg);
+        ImageView ic = new ImageView(this);
+        ic.setImageResource(icon);
+        ic.setColorFilter(0xFFFFFFFF);
+        ic.setPadding(dp(10), dp(10), dp(10), dp(10));
+        GradientDrawable cb = new GradientDrawable();
+        cb.setShape(GradientDrawable.OVAL);
+        cb.setColor(0xFF4A4D55);
+        ic.setBackground(cb);
+        row.addView(ic, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        LinearLayout tx = new LinearLayout(this);
+        tx.setOrientation(LinearLayout.VERTICAL);
+        tx.addView(one(tv(title, 16, 0xFFFFFFFF, false)));
+        if (sub != null) tx.addView(one(tv(sub, 12, 0x99FFFFFF, false)));
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, WRAP, 1f);
+        tp.leftMargin = dp(14);
+        row.addView(tx, tp);
+        if (on) {
+            ImageView ck2 = new ImageView(this);
+            ck2.setImageResource(R.drawable.ic_check);
+            ck2.setColorFilter(0xFFFFFFFF);
+            row.addView(ck2, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        }
+        if (ck != null) { row.setOnClickListener(ck); press(row); }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        lp.topMargin = dp(8);
+        row.setLayoutParams(lp);
+        return row;
+    }
+
+    /** Hoja «Salida de audio»: teléfono, audífonos conectados, Cast y volumen. */
+    void showOutput() {
+        final android.app.Dialog d = soft(new android.app.Dialog(this));
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF202124);
+        bg.setCornerRadius(dp(22));
+        bg.setStroke(dp(1), 0x22FFFFFF);
+        panel.setBackground(bg);
+        panel.setPadding(dp(16), dp(16), dp(16), dp(16));
+        panel.addView(tv("Salida de audio", 18, 0xFFFFFFFF, true));
+
+        final java.util.ArrayList<android.media.AudioDeviceInfo> devs = outDevices();
+        final boolean forced = svc != null && svc.phoneForced();
+        panel.addView(outRow(R.drawable.ic_phone, "Este teléfono", null, devs.isEmpty() || forced, v -> {
+            android.media.AudioDeviceInfo sp = null;
+            try {
+                android.media.AudioManager am2 = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+                for (android.media.AudioDeviceInfo x : am2.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)) {
+                    if (x.getType() == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) sp = x;
+                }
+            } catch (Throwable ignored) { }
+            if (svc != null) svc.setOutput(sp);
+            if (android.os.Build.VERSION.SDK_INT < 28) Toast.makeText(this, "Esta versión de Android no deja elegir la salida desde la app", Toast.LENGTH_LONG).show();
+            d.dismiss();
+            h.postDelayed(this::updateOut, 300);
+        }));
+        for (final android.media.AudioDeviceInfo x : devs) {
+            CharSequence nm = x.getProductName();
+            String name = nm == null || nm.toString().trim().isEmpty() ? "Audífonos" : nm.toString();
+            panel.addView(outRow(R.drawable.ic_out_buds, name, forced ? null : "Sonando aquí", !forced, v -> {
+                if (svc != null) svc.setOutput(null);
+                d.dismiss();
+                h.postDelayed(this::updateOut, 300);
+            }));
+            break;
+        }
+        panel.addView(outRow(R.drawable.ic_cast, "Transmitir", "Chromecast y altavoces Google Cast", false, v -> {
+            d.dismiss();
+            try {
+                startActivity(new Intent("com.android.settings.panel.action.MEDIA_OUTPUT"));
+            } catch (Throwable e1) {
+                try {
+                    startActivity(new Intent(android.provider.Settings.ACTION_CAST_SETTINGS));
+                } catch (Throwable e2) {
+                    Toast.makeText(this, "No pude abrir las opciones de transmisión", Toast.LENGTH_SHORT).show();
+                }
+            }
+        }));
+
+        LinearLayout vr = new LinearLayout(this);
+        vr.setGravity(Gravity.CENTER_VERTICAL);
+        vr.setPadding(dp(16), dp(6), dp(16), dp(6));
+        GradientDrawable vb = new GradientDrawable();
+        vb.setColor(0xFF2B2D33);
+        vb.setCornerRadius(dp(16));
+        vr.setBackground(vb);
+        ImageView vi = new ImageView(this);
+        vi.setImageResource(R.drawable.ic_vol_high);
+        vi.setColorFilter(0x99FFFFFF);
+        vr.addView(vi, new LinearLayout.LayoutParams(dp(22), dp(22)));
+        final android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+        SeekBar vs = new SeekBar(this);
+        vs.setMax(am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC));
+        vs.setProgress(am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC));
+        vs.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar b, int p, boolean user) {
+                if (user) am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, p, 0);
+            }
+            @Override public void onStartTrackingTouch(SeekBar b) { }
+            @Override public void onStopTrackingTouch(SeekBar b) { syncVolume(); }
+        });
+        LinearLayout.LayoutParams vsp = new LinearLayout.LayoutParams(0, dp(40), 1f);
+        vsp.leftMargin = dp(10);
+        vr.addView(vs, vsp);
+        LinearLayout.LayoutParams vrp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        vrp.topMargin = dp(8);
+        panel.addView(vr, vrp);
+
+        d.setContentView(panel);
+        android.view.Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+            w.setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.92f), WRAP);
+            w.setGravity(Gravity.BOTTOM);
+            w.setDimAmount(0.55f);
+        }
+        d.show();
+        panel.setTranslationY(dp(60));
+        panel.setAlpha(0f);
+        panel.animate().translationY(0).alpha(1f).setDuration(220).setInterpolator(new DecelerateInterpolator()).start();
     }
 
     final android.media.AudioDeviceCallback outCb = new android.media.AudioDeviceCallback() {
