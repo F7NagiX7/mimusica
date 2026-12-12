@@ -1152,7 +1152,10 @@ public class MainActivity extends Activity implements ServiceConnection {
     }
 
     void buildPlayer() {
-        player = new ScrollView(this);
+        player = land() ? new ScrollView(this) {      // horizontal: una sola pantalla, sin deslizar
+            @Override public boolean onInterceptTouchEvent(MotionEvent e) { return false; }
+            @Override public boolean onTouchEvent(MotionEvent e) { return false; }
+        } : new ScrollView(this);
         playerBg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFF000000, 0xFF000000, 0xFF000000});
         player.setBackground(playerBg);
         updatePlayerBg();
@@ -1161,7 +1164,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         DisplayMetrics dm = getResources().getDisplayMetrics();
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(0, 0, 0, dp(16));
+        col.setPadding(0, 0, 0, land() ? 0 : dp(16));
 
         /* portada a todo el ancho, que se funde con el fondo (estilo Apple Music) */
         final boolean ls = land();                                   // en horizontal: portada y controles a la izquierda, letra a la derecha
@@ -1207,7 +1210,7 @@ public class MainActivity extends Activity implements ServiceConnection {
 
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        if (ls) body.setPadding(dp(20), dp(4), dp(20), dp(8));
+        if (ls) body.setPadding(dp(20), dp(2), dp(20), dp(4));
         else body.setPadding(dp(24), dp(28), dp(24), dp(14));
         col.addView(body, new LinearLayout.LayoutParams(MATCH, WRAP));
         player.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> {
@@ -1230,7 +1233,7 @@ public class MainActivity extends Activity implements ServiceConnection {
                 }
             });
             pArt.setClipToOutline(true);
-            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(dp(96), dp(96));
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(dp(80), dp(80));
             cp.rightMargin = dp(12);
             tr.addView(pArt, cp);
         }
@@ -1322,7 +1325,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         next.setPadding(pq, pq, pq, pq);
         pPlay.setPadding(pl, pl, pl, pl);
         playBg = new GradientDrawable();          // ya no se dibuja; se conserva para el color de acento
-        final int chh = ls ? dp(56) : dp(80);
+        final int chh = ls ? dp(48) : dp(80);
         ctl.addView(prev, new LinearLayout.LayoutParams(0, chh, 1f));
         ctl.addView(pPlay, new LinearLayout.LayoutParams(0, chh, 1f));
         ctl.addView(next, new LinearLayout.LayoutParams(0, chh, 1f));
@@ -1384,8 +1387,8 @@ public class MainActivity extends Activity implements ServiceConnection {
         } else {                           // como Apple Music: aleatorio y repetir a los lados de los controles, corazón junto a «más»
             pShuf.setPadding(dp(13), dp(13), dp(13), dp(13));
             pRep.setPadding(dp(13), dp(13), dp(13), dp(13));
-            ctl.addView(pShuf, 0, new LinearLayout.LayoutParams(0, dp(56), 1f));
-            ctl.addView(pRep, new LinearLayout.LayoutParams(0, dp(56), 1f));
+            ctl.addView(pShuf, 0, new LinearLayout.LayoutParams(0, dp(48), 1f));
+            ctl.addView(pRep, new LinearLayout.LayoutParams(0, dp(48), 1f));
             GradientDrawable hb = new GradientDrawable();
             hb.setShape(GradientDrawable.OVAL);
             hb.setColor(0xB32A2A32);
@@ -1424,7 +1427,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         ncd.leftMargin = dp(24);
         ncd.rightMargin = dp(24);
         ncd.topMargin = dp(8);
-        col.addView(nextCard, ncd);
+        if (ls) nextCard.setVisibility(View.GONE); else col.addView(nextCard, ncd);
 
         player.addView(col);
 
@@ -4024,7 +4027,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             refreshHeart(t);
             loadLyrics(t);
             Track n = svc.nextTrack();
-            nextCard.setVisibility(n == null ? View.GONE : View.VISIBLE);
+            nextCard.setVisibility(n == null || land() ? View.GONE : View.VISIBLE);
             if (n != null) {
                 nTitle.setText(n.title);
                 nArtist.setText(n.artist);
