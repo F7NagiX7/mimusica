@@ -1375,20 +1375,14 @@ public class MainActivity extends Activity implements ServiceConnection {
         pRep = ib(R.drawable.ic_repeat, 0xCCFFFFFF);
         if (!ls) {
             bot.addView(lyBtn, new LinearLayout.LayoutParams(0, dp(48), 1f));
-            bot.addView(pShuf, new LinearLayout.LayoutParams(0, dp(48), 1f));
-            bot.addView(pRep, new LinearLayout.LayoutParams(0, dp(48), 1f));
             bot.addView(pHeart, new LinearLayout.LayoutParams(0, dp(48), 1f));
             LinearLayout.LayoutParams botp = new LinearLayout.LayoutParams(MATCH, WRAP);
             botp.topMargin = dp(4);
             body.addView(bot, botp);
-            TextView outTxt = tv("Este teléfono", 12, 0x80FFFFFF, false);
+            outTxt = tv("Este teléfono", 12, 0x80FFFFFF, false);
             outTxt.setGravity(Gravity.CENTER);
             body.addView(outTxt, new LinearLayout.LayoutParams(MATCH, WRAP));
         } else {                           // como Apple Music: aleatorio y repetir a los lados de los controles, corazón junto a «más»
-            pShuf.setPadding(dp(13), dp(13), dp(13), dp(13));
-            pRep.setPadding(dp(13), dp(13), dp(13), dp(13));
-            ctl.addView(pShuf, 0, new LinearLayout.LayoutParams(0, dp(48), 1f));
-            ctl.addView(pRep, new LinearLayout.LayoutParams(0, dp(48), 1f));
             GradientDrawable hb = new GradientDrawable();
             hb.setShape(GradientDrawable.OVAL);
             hb.setColor(0xB32A2A32);
@@ -3440,6 +3434,35 @@ public class MainActivity extends Activity implements ServiceConnection {
     }
 
     boolean reopenPlayer;
+    TextView outTxt;
+
+    /** Nombre de la salida de audio activa (audífonos Bluetooth, cable, USB…) o «Este teléfono». */
+    String outName() {
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+            for (android.media.AudioDeviceInfo d : am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)) {
+                int ty = d.getType();
+                if (ty == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || ty == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET
+                        || ty == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES || ty == android.media.AudioDeviceInfo.TYPE_USB_HEADSET
+                        || ty == android.media.AudioDeviceInfo.TYPE_USB_DEVICE || ty == android.media.AudioDeviceInfo.TYPE_HEARING_AID
+                        || (android.os.Build.VERSION.SDK_INT >= 31 && ty == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET)) {
+                    CharSequence n = d.getProductName();
+                    if (n != null && n.toString().trim().length() > 0) return n.toString();
+                    return "Audífonos";
+                }
+            }
+        } catch (Throwable ignored) { }
+        return "Este teléfono";
+    }
+
+    void updateOut() {
+        if (outTxt != null) outTxt.setText(outName());
+    }
+
+    final android.media.AudioDeviceCallback outCb = new android.media.AudioDeviceCallback() {
+        @Override public void onAudioDevicesAdded(android.media.AudioDeviceInfo[] a) { updateOut(); }
+        @Override public void onAudioDevicesRemoved(android.media.AudioDeviceInfo[] a) { updateOut(); }
+    };
     TextView landX;
 
     /** Al girar el teléfono la pantalla se reconstruye: se recuerda si el reproductor estaba abierto. */
@@ -4099,6 +4122,10 @@ public class MainActivity extends Activity implements ServiceConnection {
     @Override
     protected void onResume() {
         super.onResume();
+        try {
+            ((android.media.AudioManager) getSystemService(AUDIO_SERVICE)).registerAudioDeviceCallback(outCb, h);
+        } catch (Throwable ignored) { }
+        updateOut();
         refresh();
         if (page == 0 && tab == 0 && !all.isEmpty()) rebuildHome();
         h.post(ticker);
@@ -4108,6 +4135,9 @@ public class MainActivity extends Activity implements ServiceConnection {
     protected void onPause() {
         if (svc != null) svc.savePos();
         h.removeCallbacks(ticker);
+        try {
+            ((android.media.AudioManager) getSystemService(AUDIO_SERVICE)).unregisterAudioDeviceCallback(outCb);
+        } catch (Throwable ignored) { }
         super.onPause();
     }
 
