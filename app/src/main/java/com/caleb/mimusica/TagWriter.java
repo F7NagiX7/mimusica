@@ -70,8 +70,10 @@ final class TagWriter {
                 if (ed.title != null && ed.title.isEmpty()) gone.add("©nam");
                 if (ed.artist != null && ed.artist.isEmpty()) gone.add("©ART");
                 if (ed.album != null && ed.album.isEmpty()) gone.add("©alb");
+                if (ed.cover != null && ed.cover.length == 0) gone.add("covr");
                 if (!TagCore.mp4Ok(src, dst, gone)) return ERROR;      // cajas cuadradas, audio igual y ninguna etiqueta perdida
             } else if (!sameTail(src, dst)) return ERROR;              // el audio tiene que quedar idéntico
+            if (ed.cover != null && (kind == TagCore.MP3 || kind == TagCore.MP4) && !coverReads(dst, ed.cover)) return ERROR;   // la portada tiene que poder leerse de vuelta del archivo nuevo
             try (OutputStream o = cr.openOutputStream(uri, "wt"); FileInputStream f = new FileInputStream(dst)) {
                 if (o == null) return ERROR;
                 copy(f, o);
@@ -91,6 +93,21 @@ final class TagWriter {
         } finally {
             dst.delete();
             if (!keepSrc) src.delete();
+        }
+    }
+
+    /** Lee la portada incrustada del archivo ya escrito, como lo hará el sistema; si el sistema no puede leerla (null y no era quitar), se rechaza. */
+    private static boolean coverReads(File f, byte[] want) {
+        android.media.MediaMetadataRetriever m = new android.media.MediaMetadataRetriever();
+        try {
+            m.setDataSource(f.getPath());
+            byte[] got = m.getEmbeddedPicture();
+            if (want.length == 0) return got == null;
+            return got != null && java.util.Arrays.equals(got, want);
+        } catch (Exception e) {
+            return true;                                                // el sistema no pudo abrir la copia: no se puede comprobar
+        } finally {
+            try { m.release(); } catch (Exception ignored) { }
         }
     }
 

@@ -41,8 +41,16 @@ final class Art {
         return px <= 160 ? 0 : (px <= 400 ? 1 : 2);
     }
 
+    /** Canciones cuya portada acaba de cambiar dentro del archivo: se lee del archivo, no de lo que Android tenga guardado. */
+    private static final java.util.Set<Long> FRESH = java.util.Collections.synchronizedSet(new java.util.HashSet<Long>());
+
+    static void fresh(Track t) {
+        FRESH.add(t.id);
+        refreshAll();
+    }
+
     private static long keyOf(Track t, int px) {
-        long base = t.albumId > 0 ? t.albumId : -t.id;
+        long base = t.albumId > 0 && !FRESH.contains(t.id) ? t.albumId : -t.id;
         return base * 3 + bucket(px);
     }
 
@@ -53,6 +61,12 @@ final class Art {
         return d;
     }
 
+    /** Archivo temporal para la imagen elegida mientras se escribe dentro del archivo de música (se borra enseguida). */
+    static File coverTmp(Context c) {
+        return new File(c.getCacheDir(), "cover_new.jpg");
+    }
+
+    /** Solo para leer copias de versiones anteriores de la app; ya no se crean. */
     static File coverFile(Context c, Track t) {
         return new File(dir(c), "c" + (t.albumId > 0 ? t.albumId : -t.id) + ".jpg");
     }
@@ -221,11 +235,25 @@ final class Art {
         }
     }
 
+    /** Portada incrustada en el archivo de música (la lee directamente del archivo). */
+    static byte[] embedded(Context c, Track t) {
+        MediaMetadataRetriever m = new MediaMetadataRetriever();
+        try {
+            m.setDataSource(c, t.uri());
+            return m.getEmbeddedPicture();
+        } catch (Exception e) {
+            return null;
+        } finally {
+            try {
+                m.release();
+            } catch (Exception ignored) { }
+        }
+    }
+
     private static Bitmap decode(Context c, Track t, int px) {
-        File cf = coverFile(c, t);
-        if (cf.exists()) {
-            Bitmap o = decodeFile(cf, px);
-            if (o != null) return o;
+        if (FRESH.contains(t.id)) {                       // cambió hace poco: manda lo que tiene el archivo
+            byte[] d = embedded(c, t);
+            return d == null ? null : decodeBytes(d, px);
         }
         if (Build.VERSION.SDK_INT >= 29) {
             try {
@@ -248,6 +276,8 @@ final class Art {
                 m.release();
             } catch (Exception ignored) { }
         }
+        File cf = coverFile(c, t);                         // copias antiguas (versiones anteriores): solo como último recurso
+        if (cf.exists()) return decodeFile(cf, px);
         return null;
     }
 
@@ -260,7 +290,7 @@ final class Art {
     private static final LruCache<Long, Integer> COLORS = new LruCache<>(128);
 
     private static long colorKey(Track t) {
-        return t.albumId > 0 ? t.albumId : -t.id;
+        return t.albumId > 0 && !FRESH.contains(t.id) ? t.albumId : -t.id;
     }
 
     /** Lo calcula una sola vez por álbum y lo recuerda. Devuelve 0 si no hay portada o es gris. */

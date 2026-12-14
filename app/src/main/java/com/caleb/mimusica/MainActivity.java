@@ -1710,12 +1710,13 @@ public class MainActivity extends Activity implements ServiceConnection {
             final android.content.IntentSender fc = consent;
             h.post(() -> {
                 if (st != null && svc != null) svc.attach(st[0], st[1] == 1);
-                String keep = ed.tags() ? "" : (ed.cover != null ? " Quedó guardada solo en la app." : " Quedó guardada en la app.");
+                String keep = ed.tags() ? "" : (ed.cover != null ? " La carátula no se cambió." : " Quedó guardada en la app.");
                 switch (fr) {
                     case TagWriter.OK:
                         pendT = null;
                         pendEd = null;
-                        Toast.makeText(this, ed.cover != null ? "Carátula guardada dentro del archivo ✓" : ed.tags() ? "Etiquetas guardadas ✓" : "Letra guardada dentro del archivo ✓", Toast.LENGTH_LONG).show();
+                        if (ed.cover != null) coverSaved(t, ed.cover.length == 0);
+                        Toast.makeText(this, ed.cover != null ? (ed.cover.length == 0 ? "Carátula quitada del archivo ✓" : "Carátula guardada dentro del archivo ✓") : ed.tags() ? "Etiquetas guardadas ✓" : "Letra guardada dentro del archivo ✓", Toast.LENGTH_LONG).show();
                         if (ed.tags()) tagsSaved(t, ed);
                         break;
                     case TagWriter.UNSUPPORTED:
@@ -1746,6 +1747,20 @@ public class MainActivity extends Activity implements ServiceConnection {
         }).start();
     }
 
+    /** La portada del archivo cambió: se lee de nuevo desde el archivo y se avisa a la base de música de Android. */
+    void coverSaved(final Track t, boolean removed) {
+        Art.coverFile(this, t).delete();                  // copia antigua de versiones anteriores, si había
+        Art.fresh(t);
+        artChanged();
+        new Thread(() -> {
+            try (Cursor c = getContentResolver().query(t.uri(), new String[]{MediaStore.Audio.Media.DATA}, null, null, null)) {
+                if (c != null && c.moveToFirst() && c.getString(0) != null) {
+                    android.media.MediaScannerConnection.scanFile(this, new String[]{c.getString(0)}, null, null);
+                }
+            } catch (Exception ignored) { }
+        }).start();
+    }
+
     /** Después de cambiar las etiquetas del archivo: se actualiza también la base de música de Android y la app. */
     void tagsSaved(Track t, TagWriter.Edits ed) {
         try {
@@ -1770,10 +1785,12 @@ public class MainActivity extends Activity implements ServiceConnection {
                     final String err = Covers.saveUri(this, u, dst);
                     h.post(() -> {
                         if (err != null) Toast.makeText(this, err, Toast.LENGTH_LONG).show();
-                        else {
+                        else if (imgTrack != null && dst.equals(Art.coverTmp(this))) {
+                            embedCover(imgTrack, dst);
+                            imgTrack = null;
+                        } else {
                             Toast.makeText(this, "Imagen cambiada ✓", Toast.LENGTH_SHORT).show();
                             artChanged();
-                            if (imgTrack != null && dst.equals(Art.coverFile(this, imgTrack))) embedCover(imgTrack, dst);
                             imgTrack = null;
                         }
                     });
@@ -3142,12 +3159,11 @@ public class MainActivity extends Activity implements ServiceConnection {
         Toast.makeText(this, "Buscando carátulas…", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             final ArrayList<Covers.Cand> cs = Covers.coverCandidates(Online.cleanTitle(t.title), Online.cleanArtist(t.artist), t.album);
+            final boolean has = Art.embedded(this, t) != null || Art.coverFile(this, t).exists();
             h.post(() -> {
-                final java.io.File f = Art.coverFile(this, t);
-                showPicker("Elige la carátula", cs, false, f.exists() ? () -> {
-                    f.delete();
-                    artChanged();
-                } : null, () -> { imgTrack = t; pickImage(f); }, c -> saveImage(c, f, "Carátula cambiada ✓", t));
+                final java.io.File f = Art.coverTmp(this);          // temporal: la carátula se guarda dentro del archivo de música
+                showPicker("Elige la carátula", cs, false, has ? () -> removeCover(t) : null,
+                        () -> { imgTrack = t; pickImage(f); }, c -> saveImage(c, f, null, t));
             });
         }).start();
     }
@@ -3220,6 +3236,15 @@ public class MainActivity extends Activity implements ServiceConnection {
     }
 
     /** Escribe la carátula elegida dentro del archivo de música (MP3, FLAC y M4A). */
+    /** Quita la carátula incrustada del archivo de música. */
+    void removeCover(Track t) {
+        TagWriter.Edits e = new TagWriter.Edits();
+        e.cover = new byte[0];
+        pendT = t;
+        pendEd = e;
+        doWrite();
+    }
+
     void embedCover(Track t, java.io.File img) {
         if (t == null || img == null || !img.exists()) return;
         try {
@@ -3232,6 +3257,7 @@ public class MainActivity extends Activity implements ServiceConnection {
                     n += r;
                 }
             }
+            img.delete();                                    // ya está en memoria: no queda ninguna copia fuera del archivo de música
             TagWriter.Edits e = new TagWriter.Edits();
             e.cover = b;
             pendT = t;
@@ -3253,10 +3279,11 @@ public class MainActivity extends Activity implements ServiceConnection {
             h.post(() -> {
                 if (err != null) {
                     Toast.makeText(this, err, Toast.LENGTH_LONG).show();
+                } else if (embedFor != null) {
+                    embedCover(embedFor, dst);                       // se escribe dentro del archivo; la pantalla se actualiza al terminar
                 } else {
                     Toast.makeText(this, ok, Toast.LENGTH_SHORT).show();
                     artChanged();
-                    if (embedFor != null) embedCover(embedFor, dst);
                 }
             });
         }).start();
