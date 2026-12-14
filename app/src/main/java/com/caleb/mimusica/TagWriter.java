@@ -41,12 +41,14 @@ final class TagWriter {
 
     /** Puede lanzar SecurityException: entonces hay que pedir permiso con consent(). */
     static int write(Context c, Uri uri, Edits ed, File cache) {
+        why = "";
         ContentResolver cr = c.getContentResolver();
         try (ParcelFileDescriptor pfd = cr.openFileDescriptor(uri, "rw")) {   // solo comprueba el permiso, no toca nada
             if (pfd == null) return ERROR;
         } catch (SecurityException e) {
             throw e;
         } catch (Exception e) {
+            why = "no se pudo abrir: " + e.getClass().getSimpleName();
             return ERROR;
         }
         File src = new File(cache, "tag_src.tmp"), dst = new File(cache, "tag_out.tmp");
@@ -63,7 +65,10 @@ final class TagWriter {
                 try (FileInputStream f = new FileInputStream(dst)) {
                     back = Lyrics.read(f);
                 }
-                if (back == null || back.isEmpty()) return ERROR;      // si no se puede leer de vuelta, no se escribe
+                if (back == null || back.isEmpty()) {
+                    why = "la letra no se pudo leer de vuelta";
+                    return ERROR;
+                }      // si no se puede leer de vuelta, no se escribe
             }
             if (kind == TagCore.MP4) {
                 java.util.Set<String> gone = new java.util.HashSet<>();
@@ -71,13 +76,23 @@ final class TagWriter {
                 if (ed.artist != null && ed.artist.isEmpty()) gone.add("©ART");
                 if (ed.album != null && ed.album.isEmpty()) gone.add("©alb");
                 if (ed.cover != null && ed.cover.length == 0) gone.add("covr");
-                if (!TagCore.mp4Ok(src, dst, gone)) return ERROR;      // cajas cuadradas, audio igual y ninguna etiqueta perdida
-            } else if (!sameTail(src, dst)) return ERROR;              // el audio tiene que quedar idéntico
-            if (ed.cover != null && (kind == TagCore.MP3 || kind == TagCore.MP4) && !coverReads(dst, ed.cover)) return ERROR;   // la portada tiene que poder leerse de vuelta del archivo nuevo
+                if (!TagCore.mp4Ok(src, dst, gone)) {
+                    why = "M4A: " + TagCore.why;
+                    return ERROR;
+                }      // cajas cuadradas, audio igual y ninguna etiqueta perdida
+            } else if (!sameTail(src, dst)) {
+                why = "el audio no coincidía";
+                return ERROR;
+            }              // el audio tiene que quedar idéntico
+            if (ed.cover != null && (kind == TagCore.MP3 || kind == TagCore.MP4) && !coverReads(dst, ed.cover)) {
+                why = "la portada no quedó bien escrita";
+                return ERROR;
+            }   // la portada tiene que poder leerse de vuelta del archivo nuevo
             try (OutputStream o = cr.openOutputStream(uri, "wt"); FileInputStream f = new FileInputStream(dst)) {
                 if (o == null) return ERROR;
                 copy(f, o);
             } catch (IOException | RuntimeException e) {
+                why = "al escribir: " + e.getClass().getSimpleName() + " " + e.getMessage();
                 try (OutputStream o = cr.openOutputStream(uri, "wt"); FileInputStream f = new FileInputStream(src)) {
                     if (o != null) copy(f, o);                          // se devuelve el archivo original
                 } catch (Exception e2) {
@@ -89,6 +104,7 @@ final class TagWriter {
         } catch (SecurityException e) {
             throw e;
         } catch (Exception e) {
+            why = "error: " + e.getClass().getSimpleName() + " " + e.getMessage();
             return ERROR;
         } finally {
             dst.delete();
@@ -96,19 +112,14 @@ final class TagWriter {
         }
     }
 
-    /** Lee la portada incrustada del archivo ya escrito, como lo hará el sistema; si el sistema no puede leerla (null y no era quitar), se rechaza. */
+    /** Motivo del último fallo (se muestra en el aviso para poder corregirlo). */
+    static String why = "";
+
+    /** Lee la portada del archivo ya escrito, directamente de sus bytes, y comprueba que es la que se quería. */
     private static boolean coverReads(File f, byte[] want) {
-        android.media.MediaMetadataRetriever m = new android.media.MediaMetadataRetriever();
-        try {
-            m.setDataSource(f.getPath());
-            byte[] got = m.getEmbeddedPicture();
-            if (want.length == 0) return got == null;
-            return got != null && java.util.Arrays.equals(got, want);
-        } catch (Exception e) {
-            return true;                                                // el sistema no pudo abrir la copia: no se puede comprobar
-        } finally {
-            try { m.release(); } catch (Exception ignored) { }
-        }
+        byte[] got = TagCore.coverOf(f);
+        if (want.length == 0) return got == null;
+        return got != null && java.util.Arrays.equals(got, want);
     }
 
     /** El final del archivo (audio) debe ser igual en el original y en la copia nueva. */

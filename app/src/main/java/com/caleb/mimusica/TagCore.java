@@ -623,4 +623,86 @@ final class TagCore {
         }
         return moov && mdat > 0 ? mdat : -1;
     }
+
+    /** Portada incrustada de un MP3 (APIC) o M4A (covr), leída directamente del archivo; null si no hay. */
+    static byte[] coverOf(File f) {
+        try (RandomAccessFile in = new RandomAccessFile(f, "r")) {
+            byte[] h = new byte[10];
+            in.readFully(h);
+            if (h[0] == 'I' && h[1] == 'D' && h[2] == '3') {
+                int ver = h[3] & 0xFF;
+                long size = ((h[6] & 0x7FL) << 21) | ((h[7] & 0x7FL) << 14) | ((h[8] & 0x7FL) << 7) | (h[9] & 0x7FL);
+                byte[] tag = new byte[(int) Math.min(size, 64L << 20)];
+                in.readFully(tag);
+                int p = 0;
+                while (p + 10 <= tag.length) {
+                    if (tag[p] == 0) break;
+                    String id = new String(tag, p, 4, StandardCharsets.ISO_8859_1);
+                    long fs = ver == 4
+                            ? ((tag[p + 4] & 0x7FL) << 21) | ((tag[p + 5] & 0x7FL) << 14) | ((tag[p + 6] & 0x7FL) << 7) | (tag[p + 7] & 0x7FL)
+                            : ((tag[p + 4] & 0xFFL) << 24) | ((tag[p + 5] & 0xFFL) << 16) | ((tag[p + 6] & 0xFFL) << 8) | (tag[p + 7] & 0xFFL);
+                    if (fs < 0 || p + 10 + fs > tag.length) return null;
+                    if (id.equals("APIC")) {
+                        int q = p + 10, end = (int) (p + 10 + fs);
+                        int enc = tag[q++];
+                        while (q < end && tag[q] != 0) q++;        // tipo MIME
+                        q += 2;                                      // fin del MIME + tipo de imagen
+                        if (enc == 1 || enc == 2) {                  // descripción en UTF-16: termina con dos ceros
+                            while (q + 1 < end && !(tag[q] == 0 && tag[q + 1] == 0)) q += 2;
+                            q += 2;
+                        } else {
+                            while (q < end && tag[q] != 0) q++;
+                            q++;
+                        }
+                        if (q > end) return null;
+                        return java.util.Arrays.copyOfRange(tag, q, end);
+                    }
+                    p += 10 + (int) fs;
+                }
+                return null;
+            }
+            byte[] all = new byte[(int) Math.min(in.length(), 64L << 20)];
+            in.seek(0);
+            in.readFully(all);
+            return mp4Cover(all, 0, all.length);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static byte[] mp4Cover(byte[] b, int from, int to) {
+        int p = from;
+        while (p + 8 <= to) {
+            long sz = be32(b, p);
+            if (sz == 1) return null;
+            if (sz == 0) sz = to - p;
+            if (sz < 8 || p + sz > to) return null;
+            String t = t4(b, p + 4);
+            int body = p + 8, end = (int) (p + sz);
+            if (t.equals("covr")) {
+                int q = body;                                        // caja 'data': tamaño, 'data', tipo(4), idioma(4), imagen
+                if (q + 16 <= end && t4(b, q + 4).equals("data")) return java.util.Arrays.copyOfRange(b, q + 16, q + (int) be32(b, q));
+                return null;
+            }
+            if (t.equals("moov") || t.equals("udta") || t.equals("ilst")) {
+                byte[] r = mp4Cover(b, body, end);
+                if (r != null) return r;
+            } else if (t.equals("meta")) {
+                int s0 = body + 4 <= end && body + 12 <= end && isType(b, body + 8) ? body + 4 : body;
+                byte[] r = mp4Cover(b, s0, end);
+                if (r != null) return r;
+            }
+            p = end;
+        }
+        return null;
+    }
+
+    private static boolean isType(byte[] b, int o) {
+        for (int i = 0; i < 4; i++) {
+            int c = b[o + i] & 0xFF;
+            if (c < 0x20 || c > 0xFF) return false;
+        }
+        String s = t4(b, o);
+        return s.equals("hdlr") || s.equals("ilst") || s.equals("keys") || s.equals("free");
+    }
 }

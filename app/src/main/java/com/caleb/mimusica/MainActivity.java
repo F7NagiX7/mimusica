@@ -1740,7 +1740,7 @@ public class MainActivity extends Activity implements ServiceConnection {
                         break;
                     default:
                         pendT = null;
-                        Toast.makeText(this, "No pude escribir en el archivo (el original quedó igual)." + keep, Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, "No pude escribir en el archivo (el original quedó igual)." + keep + (TagWriter.why.isEmpty() ? "" : " [" + TagWriter.why + "]"), Toast.LENGTH_LONG).show();
                         break;
                 }
             });
