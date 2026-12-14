@@ -1715,7 +1715,7 @@ public class MainActivity extends Activity implements ServiceConnection {
                     case TagWriter.OK:
                         pendT = null;
                         pendEd = null;
-                        if (ed.cover != null) coverSaved(t, ed.cover.length == 0);
+                        if (ed.cover != null) coverSaved(t, ed.cover);
                         Toast.makeText(this, ed.cover != null ? (ed.cover.length == 0 ? "Carátula quitada del archivo ✓" : "Carátula guardada dentro del archivo ✓") : ed.tags() ? "Etiquetas guardadas ✓" : "Letra guardada dentro del archivo ✓", Toast.LENGTH_LONG).show();
                         if (ed.tags()) tagsSaved(t, ed);
                         break;
@@ -1748,8 +1748,8 @@ public class MainActivity extends Activity implements ServiceConnection {
     }
 
     /** La portada del archivo cambió: se lee de nuevo desde el archivo y se avisa a la base de música de Android. */
-    void coverSaved(final Track t, boolean removed) {
-        Art.fresh(t);
+    void coverSaved(final Track t, byte[] written) {
+        Art.fresh(t, written);
         artChanged();
         new Thread(() -> {
             try (Cursor c = getContentResolver().query(t.uri(), new String[]{MediaStore.Audio.Media.DATA}, null, null, null)) {

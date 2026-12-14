@@ -42,10 +42,11 @@ final class Art {
     }
 
     /** Canciones cuya portada acaba de cambiar dentro del archivo: se lee del archivo, no de lo que Android tenga guardado. */
-    private static final java.util.Set<Long> FRESH = java.util.Collections.synchronizedSet(new java.util.HashSet<Long>());
+    private static final java.util.Map<Long, byte[]> FRESH = java.util.Collections.synchronizedMap(new java.util.HashMap<Long, byte[]>());
 
-    static void fresh(Track t) {
-        FRESH.add(t.id);
+    /** La portada de esta canción acaba de cambiar dentro del archivo: se usa la imagen exacta que se escribió (vacía = se quitó). */
+    static void fresh(Track t, byte[] written) {
+        FRESH.put(t.id, written == null ? new byte[0] : written);
         refreshAll();
     }
 
@@ -251,10 +252,8 @@ final class Art {
     }
 
     private static Bitmap decode(Context c, Track t, int px) {
-        if (FRESH.contains(t.id)) {                       // cambió hace poco: manda lo que tiene el archivo
-            byte[] d = embedded(c, t);
-            return d == null ? null : decodeBytes(d, px);
-        }
+        byte[] fr = FRESH.get(t.id);
+        if (fr != null) return fr.length == 0 ? null : decodeBytes(fr, px);   // cambió en esta sesión: la imagen que se escribió en el archivo
         if (Build.VERSION.SDK_INT >= 29) {
             try {
                 Bitmap b = c.getContentResolver().loadThumbnail(t.uri(), new Size(px, px), null);
