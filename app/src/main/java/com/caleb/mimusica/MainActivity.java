@@ -1749,7 +1749,6 @@ public class MainActivity extends Activity implements ServiceConnection {
 
     /** La portada del archivo cambió: se lee de nuevo desde el archivo y se avisa a la base de música de Android. */
     void coverSaved(final Track t, boolean removed) {
-        Art.coverFile(this, t).delete();                  // copia antigua de versiones anteriores, si había
         Art.fresh(t);
         artChanged();
         new Thread(() -> {
@@ -3159,7 +3158,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         Toast.makeText(this, "Buscando carátulas…", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             final ArrayList<Covers.Cand> cs = Covers.coverCandidates(Online.cleanTitle(t.title), Online.cleanArtist(t.artist), t.album);
-            final boolean has = Art.embedded(this, t) != null || Art.coverFile(this, t).exists();
+            final boolean has = Art.embedded(this, t) != null;
             h.post(() -> {
                 final java.io.File f = Art.coverTmp(this);          // temporal: la carátula se guarda dentro del archivo de música
                 showPicker("Elige la carátula", cs, false, has ? () -> removeCover(t) : null,

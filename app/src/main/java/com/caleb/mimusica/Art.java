@@ -50,7 +50,7 @@ final class Art {
     }
 
     private static long keyOf(Track t, int px) {
-        long base = t.albumId > 0 && !FRESH.contains(t.id) ? t.albumId : -t.id;
+        long base = -t.id;                       // una portada por canción: cada archivo trae la suya (el «álbum» de Android puede juntar canciones sin álbum)
         return base * 3 + bucket(px);
     }
 
@@ -276,9 +276,7 @@ final class Art {
                 m.release();
             } catch (Exception ignored) { }
         }
-        File cf = coverFile(c, t);                         // copias antiguas (versiones anteriores): solo como último recurso
-        if (cf.exists()) return decodeFile(cf, px);
-        return null;
+        return null;                                       // las copias antiguas de la app ya no se usan: valía una por álbum y mezclaba canciones
     }
 
     /* ---------- Color más vivo de la portada (para el degradado y el acento) ---------- */
@@ -290,7 +288,7 @@ final class Art {
     private static final LruCache<Long, Integer> COLORS = new LruCache<>(128);
 
     private static long colorKey(Track t) {
-        return t.albumId > 0 && !FRESH.contains(t.id) ? t.albumId : -t.id;
+        return -t.id;
     }
 
     /** Lo calcula una sola vez por álbum y lo recuerda. Devuelve 0 si no hay portada o es gris. */
