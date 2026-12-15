@@ -1708,6 +1708,8 @@ public class MainActivity extends Activity implements ServiceConnection {
             }
             final int fr = res;
             final android.content.IntentSender fc = consent;
+            lastWrite = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(new java.util.Date()) + " " + what + " → "
+                    + (res == TagWriter.OK ? "OK" : res == TagWriter.DENIED ? "falta permiso" : res == TagWriter.UNSUPPORTED ? "formato no admitido " + TagCore.why : "ERROR " + TagWriter.why);
             h.post(() -> {
                 if (st != null && svc != null) svc.attach(st[0], st[1] == 1);
                 String keep = ed.tags() ? "" : (ed.cover != null ? " La carátula no se cambió." : " Quedó guardada en la app.");
@@ -1919,6 +1921,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         }
         panel.addView(menuItem(R.drawable.ic_edit, "Editar etiquetas", d, () -> editTags(t)));
         panel.addView(menuItem(R.drawable.ic_search, "Buscar carátula en internet", d, () -> coverSearch(t)));
+        panel.addView(menuItem(R.drawable.ic_search, "Diagnóstico de carátula", d, () -> coverDiag(t)));
         panel.addView(menuItem(R.drawable.ic_share, "Compartir", d, () -> {
             Intent si = new Intent(Intent.ACTION_SEND);
             si.setType("audio/*");
@@ -3153,6 +3156,65 @@ public class MainActivity extends Activity implements ServiceConnection {
         refresh();
         if (svc != null) svc.artChanged();
     }
+
+    /** Muestra qué hay realmente dentro del archivo y qué lee Android (para ver por qué se ve una portada u otra). */
+    void coverDiag(final Track t) {
+        Toast.makeText(this, "Analizando el archivo…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            StringBuilder sb = new StringBuilder();
+            sb.append(t.title).append(" — ").append(t.artist).append("\n");
+            try (Cursor c = getContentResolver().query(t.uri(), new String[]{MediaStore.Audio.Media.DATA, MediaStore.Audio.Media.MIME_TYPE,
+                    MediaStore.Audio.Media.DATE_MODIFIED, MediaStore.Audio.Media.SIZE}, null, null, null)) {
+                if (c != null && c.moveToFirst()) {
+                    sb.append("ruta: ").append(c.getString(0)).append("\nmime: ").append(c.getString(1))
+                            .append("\nmodificado: ").append(new java.util.Date(c.getLong(2) * 1000L)).append("\nMediaStore tamaño: ").append(c.getLong(3)).append(" B\n");
+                }
+            } catch (Exception e) {
+                sb.append("(no pude leer MediaStore: ").append(e).append(")\n");
+            }
+            sb.append("\n— Dentro del archivo —\n");
+            java.io.File tmp = new java.io.File(getCacheDir(), "diag.tmp");
+            try (java.io.InputStream in = getContentResolver().openInputStream(t.uri()); java.io.OutputStream o = new java.io.FileOutputStream(tmp)) {
+                byte[] buf = new byte[65536];
+                int n;
+                while (in != null && (n = in.read(buf)) > 0) o.write(buf, 0, n);
+                sb.append(TagCore.inspect(tmp));
+                byte[] mine = TagCore.coverOf(tmp);
+                sb.append("portada que lee la app (lector propio): ").append(mine == null ? "ninguna" : mine.length + " B " + TagCore.mimeOf(mine)).append("\n");
+            } catch (Exception e) {
+                sb.append("no pude leer el archivo: ").append(e).append("\n");
+            } finally {
+                tmp.delete();
+            }
+            byte[] sys = Art.embedded(this, t);
+            sb.append("portada que lee Android (MediaMetadataRetriever): ").append(sys == null ? "ninguna" : sys.length + " B " + TagCore.mimeOf(sys)).append("\n");
+            if (Build.VERSION.SDK_INT >= 29) {
+                try {
+                    Bitmap th = getContentResolver().loadThumbnail(t.uri(), new android.util.Size(512, 512), null);
+                    sb.append("miniatura de Android (caché del sistema): ").append(th == null ? "ninguna" : th.getWidth() + "x" + th.getHeight()).append("\n");
+                } catch (Exception e) {
+                    sb.append("miniatura de Android: no hay\n");
+                }
+            }
+            String[] priv = new java.io.File(getFilesDir(), "covers").list();
+            sb.append("\n— En la app —\ncarátulas guardadas en la app: ").append(priv == null ? 0 : priv.length).append(" (ya no se usan)\n");
+            sb.append("último guardado: ").append(lastWrite).append("\n");
+            final String txt = sb.toString();
+            h.post(() -> {
+                TextView tv = new TextView(this);
+                tv.setText(txt);
+                tv.setTextSize(12);
+                tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+                tv.setTextIsSelectable(true);
+                tv.setPadding(dp(18), dp(10), dp(18), dp(4));
+                ScrollView sv = new ScrollView(this);
+                sv.addView(tv);
+                new android.app.AlertDialog.Builder(this).setTitle("Diagnóstico de carátula").setView(sv).setPositiveButton("Cerrar", null).show();
+            });
+        }).start();
+    }
+
+    String lastWrite = "(todavía no has guardado nada en esta sesión)";
 
     void coverSearch(final Track t) {
         Toast.makeText(this, "Buscando carátulas…", Toast.LENGTH_SHORT).show();

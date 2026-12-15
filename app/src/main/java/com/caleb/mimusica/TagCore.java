@@ -710,4 +710,116 @@ final class TagCore {
         String s = t4(b, o);
         return s.equals("hdlr") || s.equals("ilst") || s.equals("keys") || s.equals("free");
     }
+
+    /* ---------- Diagnóstico: qué portadas hay realmente dentro del archivo ---------- */
+
+    static String inspect(File f) {
+        StringBuilder sb = new StringBuilder();
+        try (RandomAccessFile in = new RandomAccessFile(f, "r")) {
+            long len = in.length();
+            sb.append("tamaño: ").append(len).append(" B\n");
+            byte[] h = new byte[10];
+            in.readFully(h);
+            if (h[0] == 'I' && h[1] == 'D' && h[2] == '3') {
+                sb.append("formato: MP3 (ID3v2.").append(h[3]).append(")\n");
+                long pos = 0;
+                int tagNo = 0;
+                while (true) {
+                    in.seek(pos);
+                    byte[] hh = new byte[10];
+                    if (in.read(hh) < 10 || hh[0] != 'I' || hh[1] != 'D' || hh[2] != '3') break;
+                    int ver = hh[3] & 0xFF;
+                    long size = ((hh[6] & 0x7FL) << 21) | ((hh[7] & 0x7FL) << 14) | ((hh[8] & 0x7FL) << 7) | (hh[9] & 0x7FL);
+                    byte[] tag = new byte[(int) Math.min(size, 64L << 20)];
+                    in.readFully(tag);
+                    tagNo++;
+                    sb.append("etiqueta ID3 #").append(tagNo).append(": ").append(size).append(" B, imágenes (APIC): ");
+                    int p = 0, apic = 0;
+                    StringBuilder sizes = new StringBuilder();
+                    while (p + 10 <= tag.length && tag[p] != 0) {
+                        String id = new String(tag, p, 4, StandardCharsets.ISO_8859_1);
+                        long fs = ver == 4
+                                ? ((tag[p + 4] & 0x7FL) << 21) | ((tag[p + 5] & 0x7FL) << 14) | ((tag[p + 6] & 0x7FL) << 7) | (tag[p + 7] & 0x7FL)
+                                : ((tag[p + 4] & 0xFFL) << 24) | ((tag[p + 5] & 0xFFL) << 16) | ((tag[p + 6] & 0xFFL) << 8) | (tag[p + 7] & 0xFFL);
+                        if (fs < 0 || p + 10 + fs > tag.length) break;
+                        if (id.equals("APIC")) {
+                            apic++;
+                            sizes.append(" ").append(fs).append("B");
+                        }
+                        p += 10 + (int) fs;
+                    }
+                    sb.append(apic).append(sizes).append("\n");
+                    pos += 10 + size;
+                }
+                if (len >= 128) {
+                    byte[] t3 = new byte[3];
+                    in.seek(len - 128);
+                    in.readFully(t3);
+                    if (t3[0] == 'T' && t3[1] == 'A' && t3[2] == 'G') sb.append("hay etiqueta ID3v1 al final\n");
+                }
+                byte[] last = new byte[(int) Math.min(len, 400)];
+                in.seek(len - last.length);
+                in.readFully(last);
+                if (new String(last, StandardCharsets.ISO_8859_1).contains("APETAGEX")) sb.append("hay etiqueta APE al final (puede traer otra portada)\n");
+            } else {
+                byte[] all = new byte[(int) Math.min(len, 64L << 20)];
+                in.seek(0);
+                in.readFully(all);
+                if (all.length > 12 && t4(all, 4).equals("ftyp")) {
+                    sb.append("formato: M4A/MP4\n");
+                    int[] cnt = new int[3];                      // udta, meta, covr
+                    StringBuilder tops = new StringBuilder();
+                    int p = 0;
+                    while (p + 8 <= all.length) {
+                        long sz = be32(all, p);
+                        if (sz == 0) sz = all.length - p;
+                        if (sz < 8 || p + sz > all.length) break;
+                        tops.append(t4(all, p + 4)).append(" ");
+                        p += (int) sz;
+                    }
+                    sb.append("cajas principales: ").append(tops).append("\n");
+                    StringBuilder covr = new StringBuilder();
+                    mp4Count(all, 0, all.length, cnt, covr, 0);
+                    sb.append("cajas udta: ").append(cnt[0]).append(", meta: ").append(cnt[1]).append(", portadas (covr): ").append(cnt[2]).append(covr).append("\n");
+                } else if (all.length > 4 && all[0] == 'f' && all[1] == 'L' && all[2] == 'a' && all[3] == 'C') {
+                    sb.append("formato: FLAC\n");
+                } else {
+                    sb.append("formato: no reconocido\n");
+                }
+            }
+        } catch (Exception e) {
+            sb.append("error al analizar: ").append(e).append("\n");
+        }
+        return sb.toString();
+    }
+
+    private static void mp4Count(byte[] b, int from, int to, int[] cnt, StringBuilder covr, int depth) {
+        int p = from;
+        while (p + 8 <= to && depth < 8) {
+            long sz = be32(b, p);
+            if (sz == 0) sz = to - p;
+            if (sz < 8 || p + sz > to) return;
+            String t = t4(b, p + 4);
+            int body = p + 8, end = (int) (p + sz);
+            if (t.equals("udta")) cnt[0]++;
+            if (t.equals("meta")) cnt[1]++;
+            if (t.equals("covr")) {
+                cnt[2]++;
+                int q = body, k = 0;
+                while (q + 8 <= end) {
+                    long ds = be32(b, q);
+                    if (ds < 8 || q + ds > end) break;
+                    k++;
+                    covr.append(" [").append(ds - 16).append("B]");
+                    q += (int) ds;
+                }
+            } else if (t.equals("moov") || t.equals("trak") || t.equals("udta") || t.equals("ilst") || t.equals("mdia")) {
+                mp4Count(b, body, end, cnt, covr, depth + 1);
+            } else if (t.equals("meta")) {
+                int s0 = body + 12 <= end && isType(b, body + 8) ? body + 4 : body;
+                mp4Count(b, s0, end, cnt, covr, depth + 1);
+            }
+            p = end;
+        }
+    }
 }
