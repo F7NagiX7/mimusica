@@ -1,0 +1,201 @@
+package com.caleb.mimusica;
+
+import android.app.Activity;
+import android.content.ContentUris;
+import android.content.ContentValues;
+import android.content.Context;
+import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.media.MediaMetadataRetriever;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.MediaStore;
+import android.util.Log;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.Arrays;
+
+/**
+ * Prueba REAL en Android (emulador) de las carátulas incrustadas, con el mismo código de la app
+ * (TagWriter, Art) sobre archivos de MediaStore.
+ * fase 1: crea un M4A y un MP3 en Música/MiMusicaTest, escribe, reemplaza y quita la portada.
+ * fase 2: (tras desinstalar y reinstalar la app) comprueba que la portada sigue en los archivos.
+ */
+public class SelfTestActivity extends Activity {
+    static final String TAG = "SELFTEST";
+    static final String[] NAMES = {"mm_test_a.m4a", "mm_test_b.mp3"};
+    static final String[] MIMES = {"audio/mp4", "audio/mpeg"};
+    static final String[] ASSETS = {"test_a.m4a", "test_b.mp3"};
+    int fails = 0;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        final int phase = getIntent().getIntExtra("phase", 1);
+        new Thread(() -> {
+            try {
+                if (phase == 1) phase1(); else phase2();
+            } catch (Throwable t) {
+                fails++;
+                Log.e(TAG, "FAIL excepción: " + Log.getStackTraceString(t));
+            }
+            Log.i(TAG, "DONE phase=" + phase + " " + (fails == 0 ? "PASS" : "FAIL (" + fails + ")"));
+            runOnUiThread(this::finish);
+        }).start();
+    }
+
+    void check(String name, boolean ok) {
+        if (!ok) fails++;
+        Log.i(TAG, (ok ? "PASS " : "FAIL ") + name);
+    }
+
+    byte[] asset(String n) throws Exception {
+        try (InputStream in = getAssets().open(n)) {
+            return readAll(in);
+        }
+    }
+
+    static byte[] readAll(InputStream in) throws Exception {
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        byte[] buf = new byte[16384];
+        int n;
+        while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+        return bo.toByteArray();
+    }
+
+    Uri find(String name) {
+        try (Cursor c = getContentResolver().query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                new String[]{MediaStore.Audio.Media._ID}, MediaStore.Audio.Media.DISPLAY_NAME + "=?", new String[]{name}, null)) {
+            if (c != null && c.moveToFirst()) return ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, c.getLong(0));
+        }
+        return null;
+    }
+
+    Uri create(String name, String mime, byte[] data) throws Exception {
+        Uri old = find(name);
+        if (old != null) {
+            try { getContentResolver().delete(old, null, null); } catch (Exception ignored) { }
+        }
+        ContentValues v = new ContentValues();
+        v.put(MediaStore.Audio.Media.DISPLAY_NAME, name);
+        v.put(MediaStore.Audio.Media.MIME_TYPE, mime);
+        v.put(MediaStore.Audio.Media.RELATIVE_PATH, "Music/MiMusicaTest");
+        v.put(MediaStore.Audio.Media.IS_PENDING, 1);
+        Uri u = getContentResolver().insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, v);
+        try (OutputStream o = getContentResolver().openOutputStream(u, "w")) {
+            o.write(data);
+        }
+        v.clear();
+        v.put(MediaStore.Audio.Media.IS_PENDING, 0);
+        getContentResolver().update(u, v, null, null);
+        return u;
+    }
+
+    Track track(Uri u) {
+        return new Track(ContentUris.parseId(u), "t", "a", "b", 0, 0, 0, "");
+    }
+
+    String meta(Uri u, int key) {
+        MediaMetadataRetriever m = new MediaMetadataRetriever();
+        try {
+            m.setDataSource(this, u);
+            return m.extractMetadata(key);
+        } catch (Exception e) {
+            return null;
+        } finally {
+            try { m.release(); } catch (Exception ignored) { }
+        }
+    }
+
+    void privateStorageClean(String when) {
+        File cv = new File(getFilesDir(), "covers");
+        String[] l = cv.list();
+        check(when + ": sin carátulas en el almacenamiento privado (covers/)", l == null || l.length == 0);
+        check(when + ": sin imagen temporal en la caché", !Art.coverTmp(this).exists());
+    }
+
+    void phase1() throws Exception {
+        byte[] A = asset("cover_a.jpg"), B = asset("cover_b.png");
+        for (int i = 0; i < NAMES.length; i++) {
+            String tag = NAMES[i];
+            byte[] data = asset(ASSETS[i]);
+            Uri u = create(NAMES[i], MIMES[i], data);
+            Track t = track(u);
+            Log.i(TAG, "--- " + tag + " uri=" + u + " bytes=" + data.length);
+            String ti = meta(u, MediaMetadataRetriever.METADATA_KEY_TITLE);
+            String ar = meta(u, MediaMetadataRetriever.METADATA_KEY_ARTIST);
+            String al = meta(u, MediaMetadataRetriever.METADATA_KEY_ALBUM);
+            String du = meta(u, MediaMetadataRetriever.METADATA_KEY_DURATION);
+            check(tag + ": archivo de partida sin portada", Art.embedded(this, t) == null);
+            check(tag + ": archivo de partida con etiquetas (" + ti + " / " + ar + " / " + al + ")", ti != null && ar != null);
+
+            TagWriter.Edits e = new TagWriter.Edits();
+            e.cover = A;
+            int rc = TagWriter.write(this, u, e, getCacheDir());
+            check(tag + ": escribir portada JPEG vía MediaStore (rc=" + rc + " " + TagWriter.why + ")", rc == TagWriter.OK);
+            byte[] got = Art.embedded(this, t);
+            check(tag + ": la portada leída del archivo es idéntica a la escrita (JPEG " + A.length + " B)", got != null && Arrays.equals(got, A));
+            Bitmap bm = Art.decodeSync(this, t, 512);
+            check(tag + ": la app decodifica la portada del archivo", bm != null && bm.getWidth() > 0);
+
+            e = new TagWriter.Edits();
+            e.cover = B;
+            rc = TagWriter.write(this, u, e, getCacheDir());
+            check(tag + ": reemplazar por otra portada PNG (rc=" + rc + " " + TagWriter.why + ")", rc == TagWriter.OK);
+            got = Art.embedded(this, t);
+            check(tag + ": ahora el archivo trae la nueva (PNG " + B.length + " B) y no la anterior", got != null && Arrays.equals(got, B) && !Arrays.equals(got, A));
+
+            check(tag + ": título/artista/álbum intactos", eq(ti, meta(u, MediaMetadataRetriever.METADATA_KEY_TITLE))
+                    && eq(ar, meta(u, MediaMetadataRetriever.METADATA_KEY_ARTIST)) && eq(al, meta(u, MediaMetadataRetriever.METADATA_KEY_ALBUM)));
+            long d0 = du == null ? 0 : Long.parseLong(du), d1 = Long.parseLong(meta(u, MediaMetadataRetriever.METADATA_KEY_DURATION));
+            check(tag + ": duración intacta (" + d0 + " → " + d1 + " ms)", Math.abs(d0 - d1) < 60);
+
+            e = new TagWriter.Edits();
+            e.lyrics = "[00:01.00]hola\n[00:02.00]mundo";
+            rc = TagWriter.write(this, u, e, getCacheDir());
+            check(tag + ": escribir letra (rc=" + rc + " " + TagWriter.why + ")", rc == TagWriter.OK);
+            try (InputStream in = getContentResolver().openInputStream(u)) {
+                String ly = Lyrics.read(in);
+                check(tag + ": la letra se lee del archivo", ly != null && ly.contains("mundo"));
+            }
+            got = Art.embedded(this, t);
+            check(tag + ": al escribir la letra la portada sigue", got != null && Arrays.equals(got, B));
+
+            e = new TagWriter.Edits();
+            e.cover = new byte[0];
+            rc = TagWriter.write(this, u, e, getCacheDir());
+            check(tag + ": quitar portada (rc=" + rc + " " + TagWriter.why + ")", rc == TagWriter.OK);
+            check(tag + ": el archivo ya no trae portada", Art.embedded(this, t) == null);
+
+            e = new TagWriter.Edits();
+            e.cover = B;
+            rc = TagWriter.write(this, u, e, getCacheDir());
+            check(tag + ": dejar la portada final para la fase 2 (rc=" + rc + ")", rc == TagWriter.OK);
+            check(tag + ": portada final en el archivo", Arrays.equals(Art.embedded(this, t), B));
+            privateStorageClean(tag);
+        }
+    }
+
+    static boolean eq(String a, String b) {
+        return a == null ? b == null : a.equals(b);
+    }
+
+    void phase2() throws Exception {
+        byte[] B = asset("cover_b.png");
+        for (int i = 0; i < NAMES.length; i++) {
+            String tag = NAMES[i];
+            Uri u = find(NAMES[i]);
+            check(tag + ": el archivo sigue en MediaStore tras reinstalar", u != null);
+            if (u == null) continue;
+            Track t = track(u);
+            byte[] got = Art.embedded(this, t);
+            check(tag + ": tras reinstalar, la portada se lee directamente del archivo (PNG " + B.length + " B)", got != null && Arrays.equals(got, B));
+            Bitmap bm = Art.decodeSync(this, t, 512);
+            check(tag + ": la app la muestra (decodifica " + (bm == null ? "null" : bm.getWidth() + "x" + bm.getHeight()) + ")", bm != null);
+            privateStorageClean(tag);
+        }
+    }
+}
