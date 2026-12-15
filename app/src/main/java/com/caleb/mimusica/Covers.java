@@ -79,6 +79,55 @@ final class Covers {
         return u != null && !u.isEmpty() && !u.contains("/cover//") && !u.contains("/artist//");
     }
 
+    /** Deezer da 1000×1000 en cover_xl, pero acepta pedir hasta 1900×1900. */
+    private static String big(String u) {
+        return u == null ? "" : u.replace("/1000x1000-", "/1900x1900-");
+    }
+
+    /** Si la versión más grande no existe, se vuelve a la anterior. */
+    private static String fallback(String u) {
+        if (u.contains("3000x3000bb")) return u.replace("3000x3000bb", "1000x1000bb");
+        if (u.contains("/1900x1900-")) return u.replace("/1900x1900-", "/1000x1000-");
+        return null;
+    }
+
+    private static boolean isJpeg(byte[] b) {
+        return b.length > 3 && (b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xD8 && (b[2] & 0xFF) == 0xFF;
+    }
+
+    private static boolean isPng(byte[] b) {
+        return b.length > 8 && (b[0] & 0xFF) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G';
+    }
+
+    /**
+     * Guarda la imagen TAL CUAL llegó (sin reducir ni volver a comprimir) si es JPEG o PNG: máxima calidad.
+     * Otros formatos (WebP, GIF…) se pasan a JPEG con calidad 100 a su tamaño original.
+     */
+    static String saveRaw(byte[] b, File dst) {
+        try {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(b, 0, b.length, o);
+            if (o.outWidth <= 0) return "La imagen no es válida.";
+            File tmp = new File(dst.getParentFile(), dst.getName() + ".tmp");
+            if ((isJpeg(b) || isPng(b)) && b.length <= 12 * 1024 * 1024) {
+                try (FileOutputStream fo = new FileOutputStream(tmp)) {
+                    fo.write(b);
+                }
+            } else {
+                Bitmap bm = BitmapFactory.decodeByteArray(b, 0, b.length);
+                if (bm == null) return "La imagen no es válida.";
+                try (FileOutputStream fo = new FileOutputStream(tmp)) {
+                    bm.compress(Bitmap.CompressFormat.JPEG, b.length > 12 * 1024 * 1024 ? 95 : 100, fo);
+                }
+            }
+            if (dst.exists()) dst.delete();
+            return tmp.renameTo(dst) ? null : "No se pudo guardar la imagen.";
+        } catch (Throwable e) {
+            return "No se pudo guardar la imagen.";
+        }
+    }
+
     private static void add(ArrayList<Cand> out, HashSet<String> seen, String thumb, String full, String label) {
         if (!real(full) || !seen.add(full)) return;
         Cand c = new Cand();
@@ -100,7 +149,7 @@ final class Covers {
                     JSONArray d = new JSONObject(r).optJSONArray("data");
                     for (int i = 0; d != null && i < d.length(); i++) {
                         JSONObject o = d.getJSONObject(i);
-                        add(out, seen, o.optString("cover_medium"), o.optString("cover_xl"),
+                        add(out, seen, o.optString("cover_medium"), big(o.optString("cover_xl")),
                                 o.optString("title") + " · " + an(o));
                     }
                 }
@@ -113,7 +162,7 @@ final class Covers {
                     JSONObject o = d.getJSONObject(i);
                     JSONObject al = o.optJSONObject("album");
                     if (al == null) continue;
-                    add(out, seen, al.optString("cover_medium"), al.optString("cover_xl"),
+                    add(out, seen, al.optString("cover_medium"), big(al.optString("cover_xl")),
                             al.optString("title") + " · " + an(o));
                 }
             }
@@ -127,7 +176,7 @@ final class Covers {
                     JSONObject o = d.getJSONObject(i);
                     String u = o.optString("artworkUrl100");
                     if (u.isEmpty()) continue;
-                    add(out, seen, u, u.replace("100x100bb", "1000x1000bb"),
+                    add(out, seen, u, u.replace("100x100bb", "3000x3000bb"),
                             o.optString("collectionName") + " · " + o.optString("artistName"));
                 }
             }
@@ -213,20 +262,7 @@ final class Covers {
                 }
                 b = bo.toByteArray();
             }
-            BitmapFactory.Options o = new BitmapFactory.Options();
-            o.inJustDecodeBounds = true;
-            BitmapFactory.decodeByteArray(b, 0, b.length, o);
-            if (o.outWidth <= 0) return "Ese archivo no es una imagen.";
-            int s = 1;
-            while (o.outWidth / (s * 2) >= 1000 && o.outHeight / (s * 2) >= 1000) s *= 2;
-            o.inSampleSize = s;
-            o.inJustDecodeBounds = false;
-            Bitmap bm = BitmapFactory.decodeByteArray(b, 0, b.length, o);
-            if (bm == null) return "Ese archivo no es una imagen.";
-            try (FileOutputStream fo = new FileOutputStream(dst)) {
-                bm.compress(Bitmap.CompressFormat.JPEG, 92, fo);
-            }
-            return null;
+            return saveRaw(b, dst);
         } catch (Exception e) {
             return "No se pudo guardar la imagen.";
         }
@@ -248,29 +284,11 @@ final class Covers {
 
     /** Baja la imagen elegida y la guarda (máx. 1000 px). Devuelve null si salió bien o el motivo si no. */
     static String save(String url, File dst) {
-        byte[] b = get(url, 8 * 1024 * 1024);
+        byte[] b = get(url, 25 * 1024 * 1024);
+        String fb = fallback(url);
+        if (b == null && fb != null) b = get(fb, 25 * 1024 * 1024);      // la versión grande no existe: la de 1000
         if (b == null) return "No se pudo descargar la imagen. ¿Hay internet?";
-        try {
-            BitmapFactory.Options o = new BitmapFactory.Options();
-            o.inJustDecodeBounds = true;
-            BitmapFactory.decodeByteArray(b, 0, b.length, o);
-            if (o.outWidth <= 0) return "La imagen no es válida.";
-            int s = 1;
-            while (o.outWidth / (s * 2) >= 1000 && o.outHeight / (s * 2) >= 1000) s *= 2;
-            o.inSampleSize = s;
-            o.inJustDecodeBounds = false;
-            Bitmap bm = BitmapFactory.decodeByteArray(b, 0, b.length, o);
-            if (bm == null) return "La imagen no es válida.";
-            File tmp = new File(dst.getParentFile(), dst.getName() + ".tmp");
-            try (FileOutputStream fo = new FileOutputStream(tmp)) {
-                bm.compress(Bitmap.CompressFormat.JPEG, 92, fo);
-            }
-            if (dst.exists()) dst.delete();
-            if (!tmp.renameTo(dst)) return "No se pudo guardar la imagen.";
-            return null;
-        } catch (Exception e) {
-            return "No se pudo guardar la imagen.";
-        }
+        return saveRaw(b, dst);
     }
 
     static String key(String s) {

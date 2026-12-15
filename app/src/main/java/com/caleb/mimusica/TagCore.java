@@ -135,7 +135,7 @@ final class TagCore {
         if (artist != null) added.add(textFrame("TPE1", artist, ver));
         if (album != null) added.add(textFrame("TALB", album, ver));
         if (cover != null && cover.length > 0) {
-            byte[] mime = "image/jpeg".getBytes(StandardCharsets.ISO_8859_1);
+            byte[] mime = mimeOf(cover).getBytes(StandardCharsets.ISO_8859_1);
             byte[] body2 = new byte[1 + mime.length + 1 + 1 + 1 + cover.length];   // codificación, MIME\0, tipo, descripción\0, datos
             int q = 0;
             body2[q++] = 0;
@@ -316,7 +316,7 @@ final class TagCore {
         else blocks.add(new Blk(4, vb));
 
         if (cover != null && cover.length > 0) {
-            byte[] mime = "image/jpeg".getBytes(StandardCharsets.ISO_8859_1);
+            byte[] mime = mimeOf(cover).getBytes(StandardCharsets.ISO_8859_1);
             java.io.ByteArrayOutputStream pb = new java.io.ByteArrayOutputStream();
             int[] vals = {3, mime.length};
             for (int x : vals) {
@@ -509,7 +509,7 @@ final class TagCore {
         if (artist != null) setItem(ilst, "©ART", item("©ART", 1, u8(artist)), artist.isEmpty());
         if (album != null) setItem(ilst, "©alb", item("©alb", 1, u8(album)), album.isEmpty());
         if (lyrics != null) setItem(ilst, "©lyr", item("©lyr", 1, u8(lyrics)), lyrics.isEmpty());
-        if (cover != null) setItem(ilst, "covr", cover.length > 0 ? item("covr", 13, cover) : null, cover.length == 0);
+        if (cover != null) setItem(ilst, "covr", cover.length > 0 ? item("covr", mimeOf(cover).equals("image/png") ? 14 : 13, cover) : null, cover.length == 0);
         java.util.List<Box> mk = new java.util.ArrayList<>(metaKids);
         mk.add(new Box("ilst", ser(ilst)));
         byte[] mkb = ser(mk);
@@ -622,6 +622,11 @@ final class TagCore {
             p += sz;
         }
         return moov && mdat > 0 ? mdat : -1;
+    }
+
+    /** PNG si la imagen empieza con la firma PNG; si no, JPEG. */
+    static String mimeOf(byte[] b) {
+        return b.length > 8 && (b[0] & 0xFF) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G' ? "image/png" : "image/jpeg";
     }
 
     /** Portada incrustada de un MP3 (APIC) o M4A (covr), leída directamente del archivo; null si no hay. */
