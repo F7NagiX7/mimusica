@@ -254,6 +254,11 @@ final class Art {
     private static Bitmap decode(Context c, Track t, int px) {
         byte[] fr = FRESH.get(t.id);
         if (fr != null) return fr.length == 0 ? null : decodeBytes(fr, px);   // cambió en esta sesión: la imagen que se escribió en el archivo
+        byte[] emb = embedded(c, t);                       // PRIMERO lo que trae el propio archivo (Android guarda miniaturas viejas y no siempre las actualiza)
+        if (emb != null) {
+            Bitmap b = decodeBytes(emb, px);
+            if (b != null) return b;
+        }
         if (Build.VERSION.SDK_INT >= 29) {
             try {
                 Bitmap b = c.getContentResolver().loadThumbnail(t.uri(), new Size(px, px), null);

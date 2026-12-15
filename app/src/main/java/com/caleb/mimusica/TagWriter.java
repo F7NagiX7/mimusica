@@ -100,6 +100,20 @@ final class TagWriter {
                 }
                 return ERROR;
             }
+            if (ed.cover != null && (kind == TagCore.MP3 || kind == TagCore.MP4)) {
+                // comprobación final: se vuelve a leer el archivo REAL (no la copia de trabajo) y su portada tiene que ser la nueva
+                try (java.io.InputStream in = cr.openInputStream(uri); OutputStream o2 = new java.io.FileOutputStream(dst)) {
+                    if (in == null) throw new IOException("sin lectura");
+                    copy(in, o2);
+                } catch (IOException e) {
+                    why = "no pude releer el archivo: " + e.getMessage();
+                    return ERROR;
+                }
+                if (!coverReads(dst, ed.cover)) {
+                    why = "el archivo no quedó con la portada nueva";
+                    return ERROR;
+                }
+            }
             return OK;
         } catch (SecurityException e) {
             throw e;
