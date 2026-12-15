@@ -26,9 +26,9 @@ import java.util.Arrays;
  */
 public class SelfTestActivity extends Activity {
     static final String TAG = "SELFTEST";
-    static final String[] NAMES = {"mm_test_a.m4a", "mm_test_b.mp3"};
-    static final String[] MIMES = {"audio/mp4", "audio/mpeg"};
-    static final String[] ASSETS = {"test_a.m4a", "test_b.mp3"};
+    static final String[] NAMES = {"mm_test_a.m4a", "mm_test_b.mp3", "mm_test_c.m4a"};
+    static final String[] MIMES = {"audio/mp4", "audio/mpeg", "audio/mp4"};
+    static final String[] ASSETS = {"test_a.m4a", "test_b.mp3", "test_c.m4a"};   // c: M4A fragmentado con DOS cajas udta y una portada vieja en la segunda (como el archivo real de Caleb)
     int fails = 0;
     static boolean started;
 
@@ -134,7 +134,8 @@ public class SelfTestActivity extends Activity {
             String ar = meta(u, MediaMetadataRetriever.METADATA_KEY_ARTIST);
             String al = meta(u, MediaMetadataRetriever.METADATA_KEY_ALBUM);
             String du = meta(u, MediaMetadataRetriever.METADATA_KEY_DURATION);
-            check(tag + ": archivo de partida sin portada", Art.embedded(this, t) == null);
+            boolean pre = NAMES[i].equals("mm_test_c.m4a");
+            check(tag + (pre ? ": archivo de partida CON una portada vieja en la segunda caja" : ": archivo de partida sin portada"), pre ? Art.embedded(this, t) != null : Art.embedded(this, t) == null);
             check(tag + ": archivo de partida con etiquetas (" + ti + " / " + ar + " / " + al + ")", ti != null && ar != null);
 
             TagWriter.Edits e = new TagWriter.Edits();

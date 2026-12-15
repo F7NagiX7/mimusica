@@ -452,6 +452,36 @@ final class TagCore {
         return s.getBytes(java.nio.charset.StandardCharsets.UTF_8);
     }
 
+    /** Quita de TODAS las demás cajas (otras 'udta', dentro de 'trak'…) las etiquetas que acabamos de cambiar, para que Android no lea una copia vieja. */
+    private static Box scrub(Box x, java.util.Set<String> types) {
+        if (x.type.equals("trak") || x.type.equals("mdia") || x.type.equals("udta")) {
+            java.util.List<Box> kids = new java.util.ArrayList<>();
+            for (Box k : boxes(x.data, 0, x.data.length)) kids.add(scrub(k, types));
+            return new Box(x.type, ser(kids));
+        }
+        if (x.type.equals("meta") && x.data.length >= 8) {
+            int hdr = be32(x.data, 0) == 0 ? 4 : 0;
+            java.util.List<Box> kids = new java.util.ArrayList<>();
+            boolean changed = false;
+            for (Box k : boxes(x.data, hdr, x.data.length)) {
+                if (k.type.equals("ilst")) {
+                    java.util.List<Box> keep = new java.util.ArrayList<>();
+                    for (Box it : boxes(k.data, 0, k.data.length)) {
+                        if (types.contains(it.type)) changed = true;
+                        else keep.add(it);
+                    }
+                    kids.add(new Box("ilst", ser(keep)));
+                } else kids.add(k);
+            }
+            if (!changed) return x;
+            byte[] kb = ser(kids);
+            byte[] d = new byte[hdr + kb.length];
+            System.arraycopy(kb, 0, d, hdr, kb.length);
+            return new Box("meta", d);
+        }
+        return x;
+    }
+
     private static boolean mp4(RandomAccessFile in, OutputStream out, String lyrics, String title, String artist, String album, byte[] cover) throws IOException {
         long len = in.length();
         long moovPos = -1, moovSize = 0;
@@ -518,11 +548,17 @@ final class TagCore {
         java.util.List<Box> nuc = new java.util.ArrayList<>();
         for (Box x : uc) if (!x.type.equals("meta")) nuc.add(x);
         nuc.add(new Box("meta", metaData));
+        java.util.Set<String> touched = new java.util.HashSet<>();      // etiquetas que cambiamos: no pueden quedar copias viejas en otras cajas
+        if (title != null) touched.add("©nam");
+        if (artist != null) touched.add("©ART");
+        if (album != null) touched.add("©alb");
+        if (lyrics != null) touched.add("©lyr");
+        if (cover != null) touched.add("covr");
         java.util.List<Box> nm = new java.util.ArrayList<>();
         boolean put = false;
         for (Box x : mc) {
             if (x == udta) { nm.add(new Box("udta", ser(nuc))); put = true; }
-            else nm.add(x);
+            else nm.add(touched.isEmpty() ? x : scrub(x, touched));
         }
         if (!put) nm.add(new Box("udta", ser(nuc)));
         byte[] body = ser(nm);
