@@ -7,12 +7,14 @@ PKG=com.caleb.mimusica
 run_phase() {
   adb shell pm grant $PKG android.permission.READ_MEDIA_AUDIO
   adb logcat -c
-  adb shell am start -n $PKG/.SelfTestActivity --ei phase "$1" > /dev/null
+  adb shell am start -W -n $PKG/.SelfTestActivity --ei phase "$1" | tee -a selftest.log
   for i in $(seq 1 90); do
     sleep 2
     if adb logcat -d -s SELFTEST:V | grep -q "DONE phase=$1"; then break; fi
   done
   adb logcat -d -s SELFTEST:V | tee -a selftest.log
+  echo "--- errores del sistema (si los hubo) ---" | tee -a selftest.log
+  adb logcat -d -s AndroidRuntime:E ActivityManager:W | grep -i "mimusica\|FATAL\|Exception" | head -30 | tee -a selftest.log
 }
 
 adb install -r "$APK" || exit 1
