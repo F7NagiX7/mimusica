@@ -137,10 +137,18 @@ final class TagWriter {
     }
 
     /** El final del archivo (audio) debe ser igual en el original y en la copia nueva. */
+    /** Tamaño de la etiqueta ID3 que va al inicio del archivo (0 si no hay). */
+    private static long leadingTag(java.io.RandomAccessFile f) throws java.io.IOException {
+        byte[] h = new byte[10];
+        f.seek(0);
+        if (f.read(h) < 10 || h[0] != 'I' || h[1] != 'D' || h[2] != '3') return 0;
+        return 10 + (((h[6] & 0x7FL) << 21) | ((h[7] & 0x7FL) << 14) | ((h[8] & 0x7FL) << 7) | (h[9] & 0x7FL));
+    }
+
     private static boolean sameTail(File a, File b) {
         try (java.io.RandomAccessFile x = new java.io.RandomAccessFile(a, "r");
              java.io.RandomAccessFile y = new java.io.RandomAccessFile(b, "r")) {
-            long n = Math.min(65536, Math.min(x.length(), y.length()));
+            long n = Math.min(65536, Math.min(x.length() - leadingTag(x), y.length() - leadingTag(y)));   // solo el audio, sin la etiqueta del inicio
             if (n < 1000) return false;
             byte[] p = new byte[(int) n], q = new byte[(int) n];
             x.seek(x.length() - n);
