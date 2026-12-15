@@ -5,6 +5,7 @@
         <activity
             android:name=".SelfTestActivity"
             android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode|keyboard|keyboardHidden|locale|layoutDirection|fontScale"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
     </application>
 </manifest>

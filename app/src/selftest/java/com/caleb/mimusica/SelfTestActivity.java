@@ -30,10 +30,15 @@ public class SelfTestActivity extends Activity {
     static final String[] MIMES = {"audio/mp4", "audio/mpeg"};
     static final String[] ASSETS = {"test_a.m4a", "test_b.mp3"};
     int fails = 0;
+    static boolean started;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        synchronized (SelfTestActivity.class) {          // Android a veces recrea la actividad al arrancar: que la prueba corra UNA sola vez
+            if (started) return;
+            started = true;
+        }
         final int phase = getIntent().getIntExtra("phase", 1);
         new Thread(() -> {
             try {
