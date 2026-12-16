@@ -457,6 +457,29 @@ public class MainActivity extends Activity implements ServiceConnection {
     }
 
     float landArtTarget = 1f;
+    int navNow = -1;
+
+    /** Pinta la barra de navegación del teléfono con el color de abajo del fondo (vertical, con el reproductor abierto). */
+    void navTint(Bitmap pv) {
+        if (meshBd == null || land() || !playerOpen()) return;
+        int c = C_BG;
+        if (pv != null && !pv.isRecycled()) {
+            int w = pv.getWidth(), y = pv.getHeight() - 1, r = 0, g = 0, b = 0;
+            for (int x = 0; x < w; x++) { int p = pv.getPixel(x, y); r += (p >> 16) & 0xFF; g += (p >> 8) & 0xFF; b += p & 0xFF; }
+            c = 0xFF000000 | ((r / w) << 16) | ((g / w) << 8) | (b / w);
+        }
+        setNavColor(c);
+    }
+
+    void setNavColor(int to) {
+        final int from = navNow == -1 ? C_BG : navNow;
+        navNow = to;
+        if (from == to) { getWindow().setNavigationBarColor(to); return; }
+        android.animation.ValueAnimator va = android.animation.ValueAnimator.ofObject(new android.animation.ArgbEvaluator(), from, to);
+        va.setDuration(500);
+        va.addUpdateListener(a -> getWindow().setNavigationBarColor((Integer) a.getAnimatedValue()));
+        va.start();
+    }
 
     /**
      * Deslizar la portada hacia los lados cambia de canción (como BitChord): sigue al dedo, y al soltar o cambia
@@ -1272,7 +1295,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         /* portada a todo el ancho, que se funde con el fondo (estilo Apple Music) */
         final boolean ls = land();                                   // en horizontal: portada y controles a la izquierda, letra a la derecha
         final int paneW = ls ? landPane() : dm.widthPixels;
-        final int heroH = ls ? dp(40) : Math.min((int) (paneW * 1.07f), (int) (dm.heightPixels * 0.5f));   // la portada de BitChord es ~7 % más alta
+        final int heroH = ls ? dp(40) : Math.min((int) (paneW * 1.125f), (int) (dm.heightPixels * 0.54f));   // la portada de BitChord ocupa ~810 px en 720x1600
         heroPx = heroH;
         if (ls) player.setPadding(0, 0, dm.widthPixels - paneW, 0);
         FrameLayout hero = new FrameLayout(this);
@@ -1295,11 +1318,11 @@ public class MainActivity extends Activity implements ServiceConnection {
         heroTop = new LinearLayout(this);
         heroTop.setOrientation(LinearLayout.VERTICAL);
         heroTop.setGravity(Gravity.CENTER_HORIZONTAL);
-        heroTop.setPadding(dp(16), topInset + dp(10), dp(16), dp(10));
+        heroTop.setPadding(dp(16), topInset + dp(7), dp(16), dp(10));
         View handle = new View(this);
         handle.setBackground(rect(0xCCFFFFFF, dp(3)));
         heroTop.addView(handle, new LinearLayout.LayoutParams(dp(44), dp(5)));
-        pSource = one(tv("", 12, 0xFFFFFFFF, true));
+        pSource = one(tv("", 10, 0xFFFFFFFF, true));
         pSource.setGravity(Gravity.CENTER);
         pSource.setShadowLayer(dp(3), 0, dp(1), 0x99000000);
         LinearLayout.LayoutParams psp = new LinearLayout.LayoutParams(MATCH, WRAP);
@@ -1315,7 +1338,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         if (ls) body.setPadding((paneW - landCover()) / 2, dp(4), (paneW - landCover()) / 2, dp(6));
-        else body.setPadding(dp(30), dp(28), dp(30), dp(14));   // BitChord: margen lateral de 30 dp
+        else body.setPadding(dp(30), dp(28), dp(30), dp(25));   // BitChord: margen lateral de 30 dp
         col.addView(body, new LinearLayout.LayoutParams(MATCH, WRAP));
         player.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> {
             int h = (b - t) - (ls ? player.getPaddingTop() + player.getPaddingBottom() : heroH);
@@ -1378,7 +1401,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         /* una línea de la letra: al tocarla se abre la letra grande */
         lyricsCard = new LinearLayout(this);
         lyricsCard.setGravity(Gravity.CENTER_VERTICAL);
-        lyrBody = tv("", 17, 0x80FFFFFF, false);
+        lyrBody = tv("", 16, 0x80FFFFFF, false);
         lyrBody.setMaxLines(1);
         lyrBody.setEllipsize(TextUtils.TruncateAt.END);
         lyrBody.setMaxWidth(dm.widthPixels - dp(110));
@@ -1396,7 +1419,7 @@ public class MainActivity extends Activity implements ServiceConnection {
 
         /* barra de tiempo gruesa */
         pSeek = new SeekBar(this);
-        pSeek.setProgressDrawable(barDrawable(dp(7), pale()));
+        pSeek.setProgressDrawable(barDrawable(ls ? dp(7) : dp(9), pale()));
         seekFill = lastFill;
         GradientDrawable th = new GradientDrawable();
         th.setShape(GradientDrawable.OVAL);
@@ -1436,6 +1459,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         ctl.addView(next, new LinearLayout.LayoutParams(0, chh, 1f));
         LinearLayout.LayoutParams cpp = new LinearLayout.LayoutParams(MATCH, WRAP);
         cpp.topMargin = dp(8);
+        if (!ls) { cpp.leftMargin = -dp(10); cpp.rightMargin = -dp(10); }   // en BitChord los botones de transporte llegan más a los lados
         body.addView(ctl, cpp);
         body.addView(new View(this), new LinearLayout.LayoutParams(MATCH, 0, 1.0f));
 
@@ -1448,7 +1472,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         vl.setColorFilter(0xE6FFFFFF);
         vol.addView(vl, new LinearLayout.LayoutParams(dp(22), dp(22)));
         volSeek = new SeekBar(this);
-        volSeek.setProgressDrawable(barDrawable(dp(6), pale()));
+        volSeek.setProgressDrawable(barDrawable(ls ? dp(6) : dp(7), pale()));
         volFill = lastFill;
         GradientDrawable th2 = new GradientDrawable();
         th2.setShape(GradientDrawable.OVAL);
@@ -1458,8 +1482,8 @@ public class MainActivity extends Activity implements ServiceConnection {
         volSeek.setPadding(dp(6), 0, dp(6), 0);
         volSeek.setSplitTrack(false);
         LinearLayout.LayoutParams vsp = new LinearLayout.LayoutParams(0, dp(28), 1f);
-        vsp.leftMargin = dp(10);
-        vsp.rightMargin = dp(10);
+        vsp.leftMargin = ls ? dp(10) : dp(5);
+        vsp.rightMargin = ls ? dp(10) : dp(5);
         vol.addView(volSeek, vsp);
         ImageView vh = new ImageView(this);
         volHi = vh;
@@ -1490,7 +1514,9 @@ public class MainActivity extends Activity implements ServiceConnection {
             outTxt = tv("Este teléfono", 12, 0xE6FFFFFF, false);
             outTxt.setGravity(Gravity.CENTER);
             outTxt.setOnClickListener(v -> showOutput());
-            body.addView(outTxt, new LinearLayout.LayoutParams(MATCH, WRAP));
+            LinearLayout.LayoutParams otp = new LinearLayout.LayoutParams(MATCH, WRAP);
+            otp.topMargin = dp(10);
+            body.addView(outTxt, otp);
         } else {                           // como Apple Music: aleatorio y repetir a los lados de los controles, corazón junto a «más»
             GradientDrawable hb = new GradientDrawable();
             hb.setShape(GradientDrawable.OVAL);
@@ -1543,7 +1569,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             if (pMore != null) pMore.setBackground(bh.glass(1000f, dp(1), 0));       // botones redondos: vidrio esmerilado
             if (ls && pHeart != null) pHeart.setBackground(bh.glass(1000f, dp(1), 0));
             if (!ls) nextCard.setBackground(bh.glass(dp(22), dp(1), 0));     // vidrio esmerilado real: se ve el fondo desenfocado detrás
-            bh.onReady = () -> { if (meshBd == bh) tintBars(bh.preview(seamFrac())); };
+            bh.onReady = () -> { if (meshBd == bh) { Bitmap pv = bh.preview(seamFrac()); tintBars(pv); navTint(pv); } };
             FrameLayout wrap = new FrameLayout(this);
             wrap.addView(bh.getView(), new FrameLayout.LayoutParams(MATCH, MATCH));
             FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(MATCH, MATCH);
@@ -1603,10 +1629,10 @@ public class MainActivity extends Activity implements ServiceConnection {
                     pDur.setText("-" + fmt(Math.max(0, s.getMax() - p)));
                 }
             }
-            @Override public void onStartTrackingTouch(SeekBar s) { dragging = true; growBar(s, 7, 12); artDrag = true; landArtScale(svc != null && svc.isPlaying()); }
+            @Override public void onStartTrackingTouch(SeekBar s) { dragging = true; growBar(s, ls ? 7 : 9, ls ? 12 : 14); artDrag = true; landArtScale(svc != null && svc.isPlaying()); }
             @Override public void onStopTrackingTouch(SeekBar s) {
                 dragging = false;
-                growBar(s, 12, 7);
+                growBar(s, ls ? 12 : 14, ls ? 7 : 9);
                 artDrag = false;
                 landArtScale(svc != null && svc.isPlaying());
                 if (svc != null) svc.seekTo(s.getProgress());
@@ -3876,6 +3902,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         player.animate().cancel();
         player.setVisibility(View.VISIBLE);
         landSync(true);
+        if (meshBd != null) navTint(meshBd.preview(0));
         syncVolume();
         player.setTranslationY(root.getHeight() * 0.35f);
         player.setAlpha(0f);
@@ -3891,6 +3918,7 @@ public class MainActivity extends Activity implements ServiceConnection {
                     player.setVisibility(View.GONE);
                     player.setAlpha(1f);
                     landSync(false);
+                    setNavColor(C_BG);
                 }).start();
     }
 
