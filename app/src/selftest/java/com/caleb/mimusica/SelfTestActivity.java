@@ -35,9 +35,20 @@ public class SelfTestActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        if (getIntent().getIntExtra("phase", 1) == 3) {   // prueba de Compose: Java llama a Kotlin y se dibuja un degradado real
-            setContentView(com.caleb.mimusica.nowplaying.Backdrop.create(this));
-            Log.i(TAG, "COMPOSE vista puesta");
+        if (getIntent().getIntExtra("phase", 1) == 3) {   // Java llama a Kotlin: malla 6x6 real con una portada de dos colores
+            com.caleb.mimusica.nowplaying.BackdropHandle bh = com.caleb.mimusica.nowplaying.Backdrop.create(this);
+            android.widget.FrameLayout f = new android.widget.FrameLayout(this);
+            f.addView(bh.getView(), new android.widget.FrameLayout.LayoutParams(-1, -1));
+            setContentView(f);
+            Bitmap art = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas c = new android.graphics.Canvas(art);
+            c.drawColor(0xFF00C000);                                             // arriba: verde
+            android.graphics.Paint p = new android.graphics.Paint();
+            p.setColor(0xFFD00000);
+            c.drawRect(0, 100, 200, 200, p);                                     // abajo: rojo (el borde de abajo = fila 0 de la malla)
+            bh.setSeam(300);                                                     // la malla empieza a 300 px
+            bh.setArt(art, 1);
+            Log.i(TAG, "COMPOSE malla puesta");
             return;
         }
         synchronized (SelfTestActivity.class) {          // Android a veces recrea la actividad al arrancar: que la prueba corra UNA sola vez

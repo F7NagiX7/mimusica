@@ -27,9 +27,9 @@ python3 - <<'PY' | tee -a selftest.log
 from PIL import Image
 im = Image.open("compose.png").convert("RGB")
 w, h = im.size
-top = im.getpixel((w//2, int(h*0.12))); bot = im.getpixel((w//2, int(h*0.9))); mid = im.getpixel((w//2, h//2))
-print("COMPOSE pixeles arriba/centro/abajo:", top, mid, bot, "tamaño", im.size)
-ok = top[0] > 180 and top[2] < 120 and bot[2] > 150 and bot[0] < 120 and mid[1] > 200 and mid[0] < 60
+top = im.getpixel((w//2, int(h*0.12))); seamline = im.getpixel((w//2, int(h*0.40))); bot = im.getpixel((w//2, int(h*0.95)))
+print("COMPOSE pixeles arriba(sobre la costura)/costura/abajo:", top, seamline, bot, "tamaño", im.size)
+ok = top[0] > top[1] + 40 and bot[1] > bot[0] + 20   # arriba: rojo (borde de abajo de la portada); abajo: verde (parte alta de la portada)
 print("COMPOSE", "PASS" if ok else "FAIL")
 PY
 adb shell am force-stop $PKG

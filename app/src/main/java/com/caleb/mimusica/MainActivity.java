@@ -403,12 +403,23 @@ public class MainActivity extends Activity implements ServiceConnection {
     final ExecutorService blurEx = Executors.newSingleThreadExecutor();
     int blurTok = 0, heroPx = 0;
     Bitmap blurSrc, blurRes;
+    com.caleb.mimusica.nowplaying.BackdropHandle meshBd;   // fondo en Compose (solo vertical); null = se usa el fondo clásico
+    FrameLayout meshWrap;
     boolean barTinted;
     android.graphics.drawable.Drawable blurDraw, bgShown;
 
     void setBlur(final Bitmap b) {
         if (Looper.myLooper() != Looper.getMainLooper()) { h.post(() -> setBlur(b)); return; }
         if (player == null) return;
+        if (meshBd != null) {                       // fondo de malla 6x6 (Kotlin + Compose): se calcula en segundo plano
+            ++blurTok;
+            if (b == null || b.isRecycled()) { blurSrc = null; blurDraw = null; blurRes = null; meshBd.setArt(null, 0); return; }
+            if (b == blurSrc) return;
+            blurSrc = b;
+            Track ct = svc == null ? null : svc.current();
+            meshBd.setArt(b, ct == null ? 0 : (int) ct.id);
+            return;
+        }
         final int tok = ++blurTok;
         if (b == null || b.isRecycled()) { blurSrc = null; blurDraw = null; blurRes = null; tintBars(null); crossTo(playerBg, tok); return; }
         if (b == blurSrc && blurDraw != null) { tintBars(blurRes); crossTo(blurDraw, tok); return; }
@@ -440,6 +451,12 @@ public class MainActivity extends Activity implements ServiceConnection {
                 crossTo(bd, tok);
             });
         });
+    }
+
+    /** Fracción del alto del fondo donde termina la portada (empieza la malla). */
+    float seamFrac() {
+        int H = meshWrap != null && meshWrap.getHeight() > 0 ? meshWrap.getHeight() : getResources().getDisplayMetrics().heightPixels;
+        return heroPx / (float) Math.max(1, H);
     }
 
     /** Posición vertical (0..1) de una vista dentro del reproductor; si aún no tiene medidas, la de reserva. */
@@ -1427,7 +1444,27 @@ public class MainActivity extends Activity implements ServiceConnection {
         ncd.topMargin = dp(8);
         if (ls) nextCard.setVisibility(View.GONE); else col.addView(nextCard, ncd);
 
-        player.addView(col);
+        meshBd = null;
+        meshWrap = null;
+        if (!ls) {                                   // vertical: fondo de malla de BitChord hecho en Compose, detrás de los controles
+            try {
+                final com.caleb.mimusica.nowplaying.BackdropHandle bh = com.caleb.mimusica.nowplaying.Backdrop.create(this);
+                bh.setSeam(heroH);
+                bh.onReady = () -> { if (meshBd == bh) tintBars(bh.preview(seamFrac())); };
+                FrameLayout wrap = new FrameLayout(this);
+                wrap.addView(bh.getView(), new FrameLayout.LayoutParams(MATCH, MATCH));
+                wrap.addView(col, new FrameLayout.LayoutParams(MATCH, MATCH));
+                player.addView(wrap);
+                meshBd = bh;
+                meshWrap = wrap;
+            } catch (Throwable e) {
+                meshBd = null;
+                meshWrap = null;
+                if (col.getParent() instanceof ViewGroup) ((ViewGroup) col.getParent()).removeView(col);
+                player.removeAllViews();
+                player.addView(col);
+            }
+        } else player.addView(col);
 
         pPlay.setOnClickListener(v -> toggle());
         press(pPlay);
