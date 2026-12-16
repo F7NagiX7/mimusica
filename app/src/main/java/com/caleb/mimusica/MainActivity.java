@@ -190,6 +190,8 @@ public class MainActivity extends Activity implements ServiceConnection {
     EditText q;
 
     ImageView miniArt, pArt, nArt;
+    ImageButton pMore;
+    boolean artDrag;
     TextView miniTitle, miniSub, pSource, pTitle, pArtist, pCur, pDur, nTitle, nArtist;
     ImageButton miniPlay, pPlay, pShuf, pRep, pHeart;
     View miniFill, miniRest;
@@ -456,10 +458,75 @@ public class MainActivity extends Activity implements ServiceConnection {
 
     float landArtTarget = 1f;
 
+    /**
+     * Deslizar la portada hacia los lados cambia de canción (como BitChord): sigue al dedo, y al soltar o cambia
+     * (sale, y la nueva entra desde el otro lado) o vuelve a su sitio con un pequeño rebote.
+     */
+    void swipeArt(final View v) {
+        final float[] st = new float[2];
+        final boolean[] drag = {false};
+        final int slop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
+        final android.view.VelocityTracker[] vt = {null};
+        v.setOnTouchListener((vw, e) -> {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    st[0] = e.getRawX(); st[1] = e.getRawY(); drag[0] = false;
+                    if (vt[0] != null) vt[0].recycle();
+                    vt[0] = android.view.VelocityTracker.obtain();
+                    vt[0].addMovement(e);
+                    return false;
+                case MotionEvent.ACTION_MOVE: {
+                    if (vt[0] != null) vt[0].addMovement(e);
+                    float dx = e.getRawX() - st[0], dy = e.getRawY() - st[1];
+                    if (!drag[0] && Math.abs(dx) > slop * 2 && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                        drag[0] = true;
+                        vw.cancelLongPress();
+                        if (vw.getParent() != null) vw.getParent().requestDisallowInterceptTouchEvent(true);
+                        vw.animate().cancel();
+                    }
+                    if (drag[0]) {
+                        vw.setTranslationX(dx * 0.6f);
+                        vw.setAlpha(1f - Math.min(0.5f, Math.abs(dx) / (vw.getWidth() * 1.5f)));
+                        return true;
+                    }
+                    return false;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL: {
+                    if (!drag[0]) { if (vt[0] != null) { vt[0].recycle(); vt[0] = null; } return false; }
+                    drag[0] = false;
+                    float dx = e.getRawX() - st[0];
+                    float vx = 0;
+                    if (vt[0] != null) { vt[0].addMovement(e); vt[0].computeCurrentVelocity(1000); vx = vt[0].getXVelocity(); vt[0].recycle(); vt[0] = null; }
+                    boolean go = e.getActionMasked() == MotionEvent.ACTION_UP && svc != null
+                            && (Math.abs(dx) > vw.getWidth() * 0.22f || Math.abs(vx) > 1100f)
+                            && (dx != 0) && (Math.signum(vx) == Math.signum(dx) || Math.abs(dx) > vw.getWidth() * 0.22f);
+                    if (!go) {
+                        vw.animate().translationX(0).alpha(1f).setDuration(380)
+                                .setInterpolator(new android.view.animation.OvershootInterpolator(1.6f)).start();
+                        return true;
+                    }
+                    final int dir = dx < 0 ? 1 : -1;               // izquierda = siguiente, derecha = anterior
+                    vw.animate().translationX(-dir * vw.getWidth() * 0.35f).alpha(0f).setDuration(140)
+                            .setInterpolator(new android.view.animation.AccelerateInterpolator())
+                            .withEndAction(() -> {
+                                if (svc == null) return;
+                                if (dir > 0) svc.next(false); else svc.prev();
+                                vw.setTranslationX(dir * vw.getWidth() * 0.18f);
+                                vw.animate().translationX(0).alpha(1f).setDuration(380)
+                                        .setInterpolator(new android.view.animation.OvershootInterpolator(1.2f)).start();
+                            }).start();
+                    return true;
+                }
+            }
+            return false;
+        });
+    }
+
     /** Horizontal (como BitChord): la portada se encoge a 0.88 al pausar y vuelve a 1 al reproducir (500 ms, curva ease-out cúbica). */
     void landArtScale(boolean playing) {
         if (!land() || pArt == null) return;
-        float tgt = playing ? 1f : 0.88f;
+        float tgt = !playing ? 0.88f : artDrag ? 0.94f : 1f;
         if (tgt == landArtTarget) return;
         landArtTarget = tgt;
         pArt.animate().cancel();
@@ -1218,6 +1285,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             return true;
         });
         if (ls) ((FadeImage) pArt).noFade = true;
+        swipeArt(pArt);
         View scrimTop = new View(this);
         scrimTop.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x99000000, 0x00000000}));
         if (!ls) {
@@ -1291,6 +1359,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             if (page == 2) loadFavs();
         });
         ImageButton more = ib(R.drawable.ic_more, C_TXT);
+        pMore = more;
         GradientDrawable mb = new GradientDrawable();
         mb.setShape(GradientDrawable.OVAL);
         mb.setColor(0xB32A2A32);
@@ -1471,6 +1540,8 @@ public class MainActivity extends Activity implements ServiceConnection {
             final com.caleb.mimusica.nowplaying.BackdropHandle bh = com.caleb.mimusica.nowplaying.Backdrop.create(this);
             bh.setSeam(ls ? 0 : heroH);
             bh.setStyle(Store.flag(this, "bggrad", false) ? com.caleb.mimusica.nowplaying.BackdropKt.STYLE_GRADIENT : com.caleb.mimusica.nowplaying.BackdropKt.STYLE_MESH);
+            if (pMore != null) pMore.setBackground(bh.glass(1000f, dp(1), 0));       // botones redondos: vidrio esmerilado
+            if (ls && pHeart != null) pHeart.setBackground(bh.glass(1000f, dp(1), 0));
             if (!ls) nextCard.setBackground(bh.glass(dp(22), dp(1), 0));     // vidrio esmerilado real: se ve el fondo desenfocado detrás
             bh.onReady = () -> { if (meshBd == bh) tintBars(bh.preview(seamFrac())); };
             FrameLayout wrap = new FrameLayout(this);
@@ -1532,10 +1603,12 @@ public class MainActivity extends Activity implements ServiceConnection {
                     pDur.setText("-" + fmt(Math.max(0, s.getMax() - p)));
                 }
             }
-            @Override public void onStartTrackingTouch(SeekBar s) { dragging = true; growBar(s, 7, 12); }
+            @Override public void onStartTrackingTouch(SeekBar s) { dragging = true; growBar(s, 7, 12); artDrag = true; landArtScale(svc != null && svc.isPlaying()); }
             @Override public void onStopTrackingTouch(SeekBar s) {
                 dragging = false;
                 growBar(s, 12, 7);
+                artDrag = false;
+                landArtScale(svc != null && svc.isPlaying());
                 if (svc != null) svc.seekTo(s.getProgress());
             }
         });

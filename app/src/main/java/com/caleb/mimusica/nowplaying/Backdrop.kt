@@ -155,6 +155,16 @@ class BackdropHandle internal constructor(val view: View, private val state: Bac
             if (art.config == null || art.config == Bitmap.Config.HARDWARE) art.copy(Bitmap.Config.ARGB_8888, false) ?: return
             else art
         } catch (_: Throwable) { return }
+        // Caché por canción (como el meshCache por URL de BitChord): volver a una canción ya vista es instantáneo.
+        val key = cacheKey(src, seed)
+        cache[key]?.let { hit ->
+            state.mesh = hit.first
+            state.colors = hit.second
+            state.phase += DRIFT_RADIANS
+            rebuildSnapshot(animate = true)
+            main.post { onReady?.run() }
+            return
+        }
         worker.execute {
             var mesh: ArtworkMesh? = null
             var colors: IntArray? = null
@@ -168,6 +178,7 @@ class BackdropHandle internal constructor(val view: View, private val state: Bac
             } catch (_: Throwable) { }
             main.post {
                 if (mine != token.get()) return@post
+                if (mesh != null && colors != null) cache[key] = mesh to colors
                 state.mesh = mesh
                 state.colors = colors
                 state.phase += DRIFT_RADIANS
@@ -250,8 +261,20 @@ class BackdropHandle internal constructor(val view: View, private val state: Bac
         }
     }
 
+    /** Huella barata de la imagen (16 píxeles) + la canción: si cambias la carátula de la misma canción, la clave cambia. */
+    private fun cacheKey(bmp: Bitmap, seed: Int): Long {
+        var h = 1125899906842597L
+        val w = bmp.width; val ht = bmp.height
+        for (i in 0 until 16) h = 31 * h + bmp.getPixel((i * 7 + 3) % w, (i * 11 + 5) % ht)
+        return h xor (seed.toLong() shl 32) xor (w.toLong() * 131 + ht)
+    }
+
     private companion object {
         val worker = Executors.newSingleThreadExecutor()
+        /** Las últimas 8 mallas y paletas. Solo se toca desde el hilo principal. */
+        val cache = object : LinkedHashMap<Long, Pair<ArtworkMesh, IntArray>>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Pair<ArtworkMesh, IntArray>>?) = size > 8
+        }
     }
 }
 
