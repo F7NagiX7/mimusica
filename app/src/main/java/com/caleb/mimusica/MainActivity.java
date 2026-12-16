@@ -405,6 +405,7 @@ public class MainActivity extends Activity implements ServiceConnection {
     Bitmap blurSrc, blurRes;
     com.caleb.mimusica.nowplaying.BackdropHandle meshBd;   // fondo en Compose (solo vertical); null = se usa el fondo clásico
     FrameLayout meshWrap;
+    LinearLayout meshCol;
     boolean barTinted;
     android.graphics.drawable.Drawable blurDraw, bgShown;
 
@@ -699,7 +700,12 @@ public class MainActivity extends Activity implements ServiceConnection {
         if (mainCol != null) mainCol.setPadding(0, t, 0, 0);
         if (heroTop != null) heroTop.setPadding(dp(16), t + dp(10), dp(16), dp(10));
         if (lyrBox != null) lyrBox.setPadding(0, t, 0, 0);
-        if (land() && player != null) player.setPadding(0, t, player.getPaddingRight(), 0);
+        if (land() && player != null) {
+            if (meshCol != null && meshCol.getLayoutParams() instanceof FrameLayout.LayoutParams) {   // con el fondo de Compose el margen va en el contenido, y el fondo cubre toda la pantalla
+                ((FrameLayout.LayoutParams) meshCol.getLayoutParams()).topMargin = t;
+                meshCol.requestLayout();
+            } else player.setPadding(0, t, player.getPaddingRight(), 0);
+        }
     }
 
     void applyAccent() {
@@ -1446,27 +1452,35 @@ public class MainActivity extends Activity implements ServiceConnection {
 
         meshBd = null;
         meshWrap = null;
-        if (!ls) {                                   // vertical: fondo de malla de BitChord hecho en Compose, detrás de los controles
-            try {
-                final com.caleb.mimusica.nowplaying.BackdropHandle bh = com.caleb.mimusica.nowplaying.Backdrop.create(this);
-                bh.setSeam(heroH);
-                bh.setStyle(Store.flag(this, "bggrad", false) ? com.caleb.mimusica.nowplaying.BackdropKt.STYLE_GRADIENT : com.caleb.mimusica.nowplaying.BackdropKt.STYLE_MESH);
-                nextCard.setBackground(bh.glass(dp(22), dp(1), 0));     // vidrio esmerilado real: se ve el fondo desenfocado detrás
-                bh.onReady = () -> { if (meshBd == bh) tintBars(bh.preview(seamFrac())); };
-                FrameLayout wrap = new FrameLayout(this);
-                wrap.addView(bh.getView(), new FrameLayout.LayoutParams(MATCH, MATCH));
-                wrap.addView(col, new FrameLayout.LayoutParams(MATCH, MATCH));
-                player.addView(wrap);
-                meshBd = bh;
-                meshWrap = wrap;
-            } catch (Throwable e) {
-                meshBd = null;
-                meshWrap = null;
-                if (col.getParent() instanceof ViewGroup) ((ViewGroup) col.getParent()).removeView(col);
-                player.removeAllViews();
-                player.addView(col);
+        meshCol = null;
+        try {                                        // fondo de BitChord en Compose (malla 6x6 o manchas), detrás de los controles; vertical y horizontal
+            final com.caleb.mimusica.nowplaying.BackdropHandle bh = com.caleb.mimusica.nowplaying.Backdrop.create(this);
+            bh.setSeam(ls ? 0 : heroH);
+            bh.setStyle(Store.flag(this, "bggrad", false) ? com.caleb.mimusica.nowplaying.BackdropKt.STYLE_GRADIENT : com.caleb.mimusica.nowplaying.BackdropKt.STYLE_MESH);
+            if (!ls) nextCard.setBackground(bh.glass(dp(22), dp(1), 0));     // vidrio esmerilado real: se ve el fondo desenfocado detrás
+            bh.onReady = () -> { if (meshBd == bh) tintBars(bh.preview(seamFrac())); };
+            FrameLayout wrap = new FrameLayout(this);
+            wrap.addView(bh.getView(), new FrameLayout.LayoutParams(MATCH, MATCH));
+            FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(MATCH, MATCH);
+            if (ls) {                                // horizontal: el fondo cubre toda la pantalla y los controles quedan en el panel izquierdo
+                cp.rightMargin = dm.widthPixels - paneW;
+                cp.topMargin = topInset;
+                player.setPadding(0, 0, 0, 0);
             }
-        } else player.addView(col);
+            wrap.addView(col, cp);
+            player.addView(wrap);
+            meshBd = bh;
+            meshWrap = wrap;
+            meshCol = col;
+        } catch (Throwable e) {
+            meshBd = null;
+            meshWrap = null;
+            meshCol = null;
+            if (col.getParent() instanceof ViewGroup) ((ViewGroup) col.getParent()).removeView(col);
+            player.removeAllViews();
+            if (ls) player.setPadding(0, topInset, dm.widthPixels - paneW, 0);
+            player.addView(col);
+        }
 
         pPlay.setOnClickListener(v -> toggle());
         press(pPlay);
