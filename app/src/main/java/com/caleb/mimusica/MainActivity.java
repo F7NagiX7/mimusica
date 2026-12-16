@@ -1272,7 +1272,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         /* portada a todo el ancho, que se funde con el fondo (estilo Apple Music) */
         final boolean ls = land();                                   // en horizontal: portada y controles a la izquierda, letra a la derecha
         final int paneW = ls ? landPane() : dm.widthPixels;
-        final int heroH = ls ? dp(40) : Math.min(paneW, (int) (dm.heightPixels * 0.5f));
+        final int heroH = ls ? dp(40) : Math.min((int) (paneW * 1.07f), (int) (dm.heightPixels * 0.5f));   // la portada de BitChord es ~7 % más alta
         heroPx = heroH;
         if (ls) player.setPadding(0, 0, dm.widthPixels - paneW, 0);
         FrameLayout hero = new FrameLayout(this);
@@ -1315,7 +1315,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         if (ls) body.setPadding((paneW - landCover()) / 2, dp(4), (paneW - landCover()) / 2, dp(6));
-        else body.setPadding(dp(24), dp(28), dp(24), dp(14));
+        else body.setPadding(dp(30), dp(28), dp(30), dp(14));   // BitChord: margen lateral de 30 dp
         col.addView(body, new LinearLayout.LayoutParams(MATCH, WRAP));
         player.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> {
             int h = (b - t) - (ls ? player.getPaddingTop() + player.getPaddingBottom() : heroH);
@@ -1343,8 +1343,8 @@ public class MainActivity extends Activity implements ServiceConnection {
         }
         LinearLayout tc = new LinearLayout(this);
         tc.setOrientation(LinearLayout.VERTICAL);
-        pTitle = one(tv("", ls ? 17 : 22, C_TXT, true));
-        pArtist = one(tv("", ls ? 14 : 18, 0x99FFFFFF, false));
+        pTitle = one(tv("", ls ? 17 : 19, C_TXT, true));
+        pArtist = one(tv("", ls ? 14 : 19, 0x99FFFFFF, false));
         tc.addView(pTitle);
         tc.addView(pArtist);
         tr.addView(tc, new LinearLayout.LayoutParams(0, WRAP, 1f));
@@ -1425,7 +1425,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         ImageButton prev = ib(R.drawable.ic_rew, 0xFFFFFFFF);
         pPlay = ib(R.drawable.ic_play, 0xFFFFFFFF);
         ImageButton next = ib(R.drawable.ic_ffw, 0xFFFFFFFF);
-        final int pq = ls ? dp(13) : dp(20), pl = ls ? dp(10) : dp(14);
+        final int pq = ls ? dp(13) : dp(11), pl = ls ? dp(10) : dp(10);   // iconos de rebobinar/avanzar ~1.45x más grandes, como BitChord
         prev.setPadding(pq, pq, pq, pq);
         next.setPadding(pq, pq, pq, pq);
         pPlay.setPadding(pl, pl, pl, pl);
@@ -1487,7 +1487,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             LinearLayout.LayoutParams botp = new LinearLayout.LayoutParams(MATCH, WRAP);
             botp.topMargin = dp(4);
             body.addView(bot, botp);
-            outTxt = tv("Este teléfono", 12, 0x80FFFFFF, false);
+            outTxt = tv("Este teléfono", 12, 0xE6FFFFFF, false);
             outTxt.setGravity(Gravity.CENTER);
             outTxt.setOnClickListener(v -> showOutput());
             body.addView(outTxt, new LinearLayout.LayoutParams(MATCH, WRAP));
