@@ -32,6 +32,8 @@ print("COMPOSE pixeles arriba/centro/abajo:", top, mid, bot, "tamaño", im.size)
 ok = top[0] > 180 and top[2] < 120 and bot[2] > 150 and bot[0] < 120 and mid[1] > 200 and mid[0] < 60
 print("COMPOSE", "PASS" if ok else "FAIL")
 PY
+adb shell am force-stop $PKG
+sleep 2
 echo "===== FASE 1 =====" | tee -a selftest.log
 run_phase 1
 echo "===== DESINSTALAR Y REINSTALAR =====" | tee -a selftest.log
