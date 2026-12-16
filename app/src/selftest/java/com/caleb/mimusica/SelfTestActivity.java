@@ -35,6 +35,11 @@ public class SelfTestActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        if (getIntent().getIntExtra("phase", 1) == 3) {   // prueba de Compose: Java llama a Kotlin y se dibuja un degradado real
+            setContentView(com.caleb.mimusica.nowplaying.Backdrop.create(this));
+            Log.i(TAG, "COMPOSE vista puesta");
+            return;
+        }
         synchronized (SelfTestActivity.class) {          // Android a veces recrea la actividad al arrancar: que la prueba corra UNA sola vez
             if (started) return;
             started = true;

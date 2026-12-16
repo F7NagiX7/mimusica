@@ -1,5 +1,7 @@
 plugins {
     id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+    id 'org.jetbrains.kotlin.plugin.compose'
 }
 
 android {
@@ -20,8 +22,25 @@ android {
         }
     }
 
+    buildFeatures {
+        compose true
+    }
+
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+}
+
+dependencies {
+    // Solo para la pantalla Now Playing (fondo en Compose). El resto de la app sigue en Java sin dependencias.
+    implementation platform('androidx.compose:compose-bom:2024.06.00')
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.foundation:foundation'
+    implementation 'androidx.lifecycle:lifecycle-runtime:2.8.7'
+    implementation 'androidx.savedstate:savedstate:1.2.1'
 }

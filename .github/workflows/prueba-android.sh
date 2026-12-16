@@ -18,6 +18,20 @@ run_phase() {
 }
 
 adb install -r "$APK" || exit 1
+echo "===== COMPOSE (Java -> Kotlin -> Compose, captura real) =====" | tee -a selftest.log
+adb shell am start -W -n $PKG/.SelfTestActivity --ei phase 3 | tee -a selftest.log
+sleep 6
+adb exec-out screencap -p > compose.png
+pip install pillow -q 2>/dev/null
+python3 - <<'PY' | tee -a selftest.log
+from PIL import Image
+im = Image.open("compose.png").convert("RGB")
+w, h = im.size
+top = im.getpixel((w//2, int(h*0.12))); bot = im.getpixel((w//2, int(h*0.9))); mid = im.getpixel((w//2, h//2))
+print("COMPOSE pixeles arriba/centro/abajo:", top, mid, bot, "tamaño", im.size)
+ok = top[0] > 180 and top[2] < 120 and bot[2] > 150 and bot[0] < 120 and mid[1] > 200 and mid[0] < 60
+print("COMPOSE", "PASS" if ok else "FAIL")
+PY
 echo "===== FASE 1 =====" | tee -a selftest.log
 run_phase 1
 echo "===== DESINSTALAR Y REINSTALAR =====" | tee -a selftest.log
@@ -26,4 +40,4 @@ adb install "$APK" || exit 1
 echo "===== FASE 2 (app recién reinstalada) =====" | tee -a selftest.log
 run_phase 2
 
-grep -q "DONE phase=1 PASS" selftest.log && grep -q "DONE phase=2 PASS" selftest.log
+grep -q "COMPOSE PASS" selftest.log && grep -q "DONE phase=1 PASS" selftest.log && grep -q "DONE phase=2 PASS" selftest.log
