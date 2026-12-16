@@ -49,7 +49,10 @@ class ArtworkMesh internal constructor(internal val texels: IntArray) {
      * Imagen pequeña de cómo se ve el fondo de arriba a abajo (con la costura en [seamFrac] del alto y el velo oscuro),
      * para que las barras de progreso y volumen (en Java) tomen el color que tienen detrás.
      */
-    fun preview(seamFrac: Float, w: Int = 16, h: Int = 64): Bitmap {
+    fun preview(seamFrac: Float, w: Int = 16, h: Int = 64): Bitmap =
+        Bitmap.createBitmap(previewPixels(seamFrac, w, h), w, h, Bitmap.Config.ARGB_8888)
+
+    internal fun previewPixels(seamFrac: Float, w: Int, h: Int): IntArray {
         val px = IntArray(w * h)
         val seam = seamFrac.coerceIn(0f, 1f)
         for (y in 0 until h) {
@@ -65,7 +68,7 @@ class ArtworkMesh internal constructor(internal val texels: IntArray) {
                 )
             }
         }
-        return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
+        return px
     }
 
     companion object {
@@ -218,7 +221,7 @@ internal fun hslToRgb(h: Float, s: Float, l: Float): Int {
     return argb(Math.round((r + m) * 255f), Math.round((g + m) * 255f), Math.round((b + m) * 255f))
 }
 
-private fun boxBlurPass(source: IntArray, target: IntArray, width: Int, height: Int, radius: Int, horizontal: Boolean) {
+internal fun boxBlurPass(source: IntArray, target: IntArray, width: Int, height: Int, radius: Int, horizontal: Boolean) {
     val major = if (horizontal) width else height
     val minor = if (horizontal) height else width
     val window = radius * 2 + 1

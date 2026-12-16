@@ -11,6 +11,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.provider.MediaStore;
 import android.util.Log;
+import android.view.View;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -47,6 +48,12 @@ public class SelfTestActivity extends Activity {
             p.setColor(0xFFD00000);
             c.drawRect(0, 100, 200, 200, p);                                     // abajo: rojo (el borde de abajo = fila 0 de la malla)
             bh.setSeam(300);                                                     // la malla empieza a 300 px
+            bh.setStyle(getIntent().getIntExtra("style", 0));                    // 0 malla 6x6, 1 manchas de color
+            View g = new View(this);                                             // vidrio esmerilado sobre el fondo
+            g.setBackground(bh.glass(40f, 2f, 0));
+            android.widget.FrameLayout.LayoutParams glp = new android.widget.FrameLayout.LayoutParams(160, 100);
+            glp.leftMargin = 80; glp.topMargin = 380;
+            f.addView(g, glp);
             bh.setArt(art, 1);
             Log.i(TAG, "COMPOSE malla puesta");
             return;

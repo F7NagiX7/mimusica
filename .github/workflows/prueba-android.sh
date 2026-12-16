@@ -18,20 +18,35 @@ run_phase() {
 }
 
 adb install -r "$APK" || exit 1
-echo "===== COMPOSE (Java -> Kotlin -> Compose, captura real) =====" | tee -a selftest.log
-adb shell am start -W -n $PKG/.SelfTestActivity --ei phase 3 | tee -a selftest.log
-sleep 6
-adb exec-out screencap -p > compose.png
 pip install pillow -q 2>/dev/null
-python3 - <<'PY' | tee -a selftest.log
+compose_check() {   # $1 = estilo (0 malla, 1 manchas), $2 = archivo de captura
+  echo "===== COMPOSE estilo $1 (Java -> Kotlin -> Compose, captura real) =====" | tee -a selftest.log
+  adb shell am start -W -n $PKG/.SelfTestActivity --ei phase 3 --ei style "$1" | tee -a selftest.log
+  sleep 8
+  adb exec-out screencap -p > "$2"
+  python3 - "$1" "$2" <<'PY' | tee -a selftest.log
+import sys
 from PIL import Image
-im = Image.open("compose.png").convert("RGB")
+style, f = int(sys.argv[1]), sys.argv[2]
+im = Image.open(f).convert("RGB")
 w, h = im.size
-top = im.getpixel((w//2, int(h*0.12))); seamline = im.getpixel((w//2, int(h*0.40))); bot = im.getpixel((w//2, int(h*0.95)))
-print("COMPOSE pixeles arriba(sobre la costura)/costura/abajo:", top, seamline, bot, "tamaño", im.size)
-ok = top[0] > top[1] + 40 and bot[1] > bot[0] + 20   # arriba: rojo (borde de abajo de la portada); abajo: verde (parte alta de la portada)
-print("COMPOSE", "PASS" if ok else "FAIL")
+top = im.getpixel((w//2, int(h*0.12))); bot = im.getpixel((w//2, int(h*0.95)))
+gin = im.getpixel((w//2, 430)); gout = im.getpixel((15, 430))
+print("COMPOSE estilo", style, "arriba/abajo:", top, bot, "| vidrio dentro/fuera:", gin, gout, "| tamaño", im.size)
+glass_ok = sum(gin) > sum(gout) + 12
+if style == 0:
+    ok = top[0] > top[1] + 40 and bot[1] > bot[0] + 20 and glass_ok     # arriba rojo, abajo verde
+else:
+    colorful = lambda c: max(c) - min(c) > 25
+    notfb = lambda c: max(abs(c[0]-18), abs(c[1]-18), abs(c[2]-18)) > 12
+    ok = colorful(top) and colorful(bot) and notfb(top) and notfb(bot) and glass_ok
+print("COMPOSE estilo", style, "PASS" if ok else "FAIL")
 PY
+  adb shell am force-stop $PKG
+  sleep 2
+}
+compose_check 0 compose.png
+compose_check 1 compose_grad.png
 adb shell am force-stop $PKG
 sleep 2
 echo "===== FASE 1 =====" | tee -a selftest.log
@@ -42,4 +57,4 @@ adb install "$APK" || exit 1
 echo "===== FASE 2 (app recién reinstalada) =====" | tee -a selftest.log
 run_phase 2
 
-grep -q "COMPOSE PASS" selftest.log && grep -q "DONE phase=1 PASS" selftest.log && grep -q "DONE phase=2 PASS" selftest.log
+grep -q "COMPOSE estilo 0 PASS" selftest.log && grep -q "COMPOSE estilo 1 PASS" selftest.log && grep -q "DONE phase=1 PASS" selftest.log && grep -q "DONE phase=2 PASS" selftest.log

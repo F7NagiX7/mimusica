@@ -1450,6 +1450,8 @@ public class MainActivity extends Activity implements ServiceConnection {
             try {
                 final com.caleb.mimusica.nowplaying.BackdropHandle bh = com.caleb.mimusica.nowplaying.Backdrop.create(this);
                 bh.setSeam(heroH);
+                bh.setStyle(Store.flag(this, "bggrad", false) ? com.caleb.mimusica.nowplaying.BackdropKt.STYLE_GRADIENT : com.caleb.mimusica.nowplaying.BackdropKt.STYLE_MESH);
+                nextCard.setBackground(bh.glass(dp(22), dp(1), 0));     // vidrio esmerilado real: se ve el fondo desenfocado detrás
                 bh.onReady = () -> { if (meshBd == bh) tintBars(bh.preview(seamFrac())); };
                 FrameLayout wrap = new FrameLayout(this);
                 wrap.addView(bh.getView(), new FrameLayout.LayoutParams(MATCH, MATCH));
@@ -2920,6 +2922,11 @@ public class MainActivity extends Activity implements ServiceConnection {
                     d.dismiss();
                     fontDialog();
                 }),
+                switchRow("Fondo de manchas de color", "En vez de la malla de la portada, usa 4 manchas de color que se mueven suave",
+                        Store.flag(this, "bggrad", false), c -> {
+                            Store.setFlag(this, "bggrad", c);
+                            if (meshBd != null) meshBd.setStyle(c ? com.caleb.mimusica.nowplaying.BackdropKt.STYLE_GRADIENT : com.caleb.mimusica.nowplaying.BackdropKt.STYLE_MESH);
+                        }),
                 switchRow("Color según la portada", "El fondo y el acento cambian con cada canción",
                         Store.flag(this, "tintart", true), c -> {
                             Store.setFlag(this, "tintart", c);
@@ -3655,8 +3662,14 @@ public class MainActivity extends Activity implements ServiceConnection {
         bg.setColor(0xFF202124);
         bg.setCornerRadius(dp(22));
         bg.setStroke(dp(1), 0x22FFFFFF);
-        panel.setBackground(bg);
+        panel.setBackground(meshBd != null ? meshBd.glass(dp(22), dp(1), 90) : bg);   // vidrio esmerilado sobre el fondo de Now Playing
         panel.setPadding(dp(16), dp(16), dp(16), dp(16));
+        if (meshBd != null && android.os.Build.VERSION.SDK_INT >= 31 && d.getWindow() != null) {   // Android 12+: además se desenfoca de verdad lo que queda detrás de la ventana
+            try {
+                d.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+                d.getWindow().getAttributes().setBlurBehindRadius(28);
+            } catch (Throwable ignored) { }
+        }
         panel.addView(tv("Salida de audio", 18, 0xFFFFFFFF, true));
 
         final java.util.ArrayList<android.media.AudioDeviceInfo> devs = outDevices();

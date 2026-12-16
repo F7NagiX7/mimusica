@@ -1,10 +1,13 @@
 package com.caleb.mimusica.nowplaying
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.graphics.Bitmap
+import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.view.animation.PathInterpolator
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -14,12 +17,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -36,6 +39,7 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import java.lang.ref.WeakReference
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
@@ -47,6 +51,12 @@ import kotlin.math.roundToInt
 
 private const val MESH_FADE_MS = 900
 private val FallbackBackdrop = Color(0xFF121212)
+private const val SNAP_W = 24
+private const val SNAP_H = 48
+
+/** Estilos del fondo: 0 = malla 6x6 de la portada (por defecto), 1 = 4 manchas de color (MeshGradient). */
+const val STYLE_MESH = 0
+const val STYLE_GRADIENT = 1
 
 /**
  * Puente Java -> Kotlin/Compose para la pantalla Now Playing.
@@ -79,7 +89,7 @@ object Backdrop {
         val state = BackdropState()
         val view = ComposeView(activity).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
-            setContent { MeshBackdrop(state) }
+            setContent { if (state.style == STYLE_GRADIENT) GradientBackdrop(state) else MeshBackdrop(state) }
         }
         return BackdropHandle(view, state)
     }
@@ -89,26 +99,55 @@ object Backdrop {
 
 internal class BackdropState {
     var mesh by mutableStateOf<ArtworkMesh?>(null)
+    var colors by mutableStateOf<IntArray?>(null)
     var seamPx by mutableIntStateOf(0)
+    var style by mutableIntStateOf(STYLE_MESH)
+    /** Fase (radianes) a la que se asientan las manchas; sube un poco con cada canción. */
+    var phase by mutableFloatStateOf(0f)
 }
 
 class BackdropHandle internal constructor(val view: View, private val state: BackdropState) {
     private val main = Handler(Looper.getMainLooper())
     private val token = AtomicInteger()
-    @Volatile private var current: ArtworkMesh? = null
 
-    /** Se ejecuta en el hilo principal cuando ya hay una malla nueva (para repintar las barras). */
+    /** Se ejecuta en el hilo principal cuando ya hay fondo nuevo (para repintar las barras). */
     @JvmField var onReady: Runnable? = null
 
-    /** Dónde termina la portada (px desde arriba de este fondo): ahí empieza la malla. */
-    fun setSeam(px: Int) { state.seamPx = px.coerceAtLeast(0) }
+    // ---- imagen pequeña de cómo se ve el fondo, que usa el vidrio (y las barras) ----
+    private val shown = IntArray(SNAP_W * SNAP_H) { FallbackBackdrop.toArgbInt() }
+    private var from = shown.copyOf()
+    private var to = shown.copyOf()
+    private val snapBmp: Bitmap = Bitmap.createBitmap(SNAP_W, SNAP_H, Bitmap.Config.ARGB_8888).also {
+        it.setPixels(shown, 0, SNAP_W, 0, 0, SNAP_W, SNAP_H)
+    }
+    private val glasses = ArrayList<WeakReference<FrostedGlass>>()
+    private var snapRaster: BlobRaster? = null
+    private var firstSnap = true
+    private val snapAnim = ValueAnimator.ofFloat(0f, 1f).apply {
+        interpolator = PathInterpolator(0.4f, 0f, 0.2f, 1f)
+        addUpdateListener { blend(it.animatedFraction) }
+    }
+
+    fun setSeam(px: Int) {
+        state.seamPx = px.coerceAtLeast(0)
+        rebuildSnapshot(animate = false)
+    }
+
+    /** 0 = malla de la portada, 1 = manchas de color. */
+    fun setStyle(style: Int) {
+        if (state.style == style) return
+        state.style = style
+        rebuildSnapshot(animate = true)
+        onReady?.run()
+    }
 
     /** Cambia la portada. null = sin portada (vuelve al fondo liso). Se procesa en segundo plano. */
     fun setArt(art: Bitmap?, seed: Int) {
         val mine = token.incrementAndGet()
         if (art == null || art.isRecycled) {
-            current = null
             state.mesh = null
+            state.colors = null
+            rebuildSnapshot(animate = true)
             main.post { onReady?.run() }
             return
         }
@@ -117,29 +156,107 @@ class BackdropHandle internal constructor(val view: View, private val state: Bac
             else art
         } catch (_: Throwable) { return }
         worker.execute {
-            val mesh = try {
+            var mesh: ArtworkMesh? = null
+            var colors: IntArray? = null
+            try {
                 val scale = MESH_PX / maxOf(src.width, src.height).toFloat()
                 val small = if (scale < 1f) Bitmap.createScaledBitmap(
                     src, maxOf(1, (src.width * scale).roundToInt()), maxOf(1, (src.height * scale).roundToInt()), true,
                 ) else src
-                ArtworkMesh.of(small, seed)
-            } catch (_: Throwable) { null }
+                mesh = ArtworkMesh.of(small, seed)
+                colors = ArtworkColors.of(small)
+            } catch (_: Throwable) { }
             main.post {
                 if (mine != token.get()) return@post
-                current = mesh
                 state.mesh = mesh
+                state.colors = colors
+                state.phase += DRIFT_RADIANS
+                rebuildSnapshot(animate = true)
                 onReady?.run()
             }
         }
     }
 
-    /** Cómo se ve el fondo de arriba a abajo, para tomar el color de las barras. null si no hay malla. */
-    fun preview(seamFrac: Float): Bitmap? = current?.preview(seamFrac)
+    /** Cómo se ve el fondo de arriba a abajo (24x48), para tomar el color de las barras. null si aún no hay portada. */
+    fun preview(@Suppress("UNUSED_PARAMETER") seamFrac: Float): Bitmap? {
+        if (state.mesh == null && state.colors == null) return null
+        return Bitmap.createBitmap(to, SNAP_W, SNAP_H, Bitmap.Config.ARGB_8888)
+    }
+
+    /**
+     * Fondo de vidrio esmerilado para una vista: se ve el fondo de Now Playing desenfocado detrás de ella.
+     * [radiusPx] esquinas, [strokePx] grosor del borde, [dim] 0..255 de negro encima (para que el texto blanco se lea).
+     */
+    @JvmOverloads
+    fun glass(radiusPx: Float, strokePx: Float = 2f, dim: Int = 0): Drawable {
+        val g = FrostedGlass(this, radiusPx, strokePx, dim)
+        glasses.removeAll { it.get() == null }
+        glasses += WeakReference(g)
+        return g
+    }
+
+    internal fun snapshot(): Bitmap = snapBmp
+
+    private fun seamFracNow(): Float {
+        val h = if (view.height > 0) view.height else view.resources.displayMetrics.heightPixels
+        return state.seamPx / h.toFloat().coerceAtLeast(1f)
+    }
+
+    private fun rebuildSnapshot(animate: Boolean) {
+        val mesh = state.mesh
+        val target: IntArray = when {
+            state.style == STYLE_GRADIENT && state.colors != null -> gradientPixels()
+            mesh != null -> mesh.previewPixels(seamFracNow(), SNAP_W, SNAP_H)
+            else -> IntArray(SNAP_W * SNAP_H) { FallbackBackdrop.toArgbInt() }
+        }
+        snapAnim.cancel()
+        System.arraycopy(shown, 0, from, 0, shown.size)
+        to = target
+        if (!animate || firstSnap) {
+            firstSnap = false
+            System.arraycopy(target, 0, shown, 0, shown.size)
+            push()
+        } else {
+            snapAnim.duration = (if (state.style == STYLE_GRADIENT) COLOR_FADE_MS else MESH_FADE_MS).toLong()
+            snapAnim.start()
+        }
+    }
+
+    private fun gradientPixels(): IntArray {
+        val src = state.colors ?: ArtworkColors.fallback
+        val tuned = IntArray(4) { ArtworkColors.tuned(src[it]) }
+        val raster = snapRaster ?: BlobRaster(72, 128).also { snapRaster = it }
+        raster.render(tuned, ArtworkColors.dimmed(tuned[0]), state.phase, blurRadius = 12)
+        // Solo se ve el centro (el fondo se escala x1.3), así que se recorta antes de reducir.
+        val cw = (72 / 1.3f).toInt(); val ch = (128 / 1.3f).toInt()
+        val crop = Bitmap.createBitmap(raster.bitmap, (72 - cw) / 2, (128 - ch) / 2, cw, ch)
+        val small = Bitmap.createScaledBitmap(crop, SNAP_W, SNAP_H, true)
+        val out = IntArray(SNAP_W * SNAP_H)
+        small.getPixels(out, 0, SNAP_W, 0, 0, SNAP_W, SNAP_H)
+        return out
+    }
+
+    private fun blend(t: Float) {
+        for (i in shown.indices) shown[i] = lerpArgb(from[i], to[i], t)
+        push()
+    }
+
+    private fun push() {
+        snapBmp.setPixels(shown, 0, SNAP_W, 0, 0, SNAP_W, SNAP_H)
+        val it = glasses.iterator()
+        while (it.hasNext()) {
+            val g = it.next().get()
+            if (g == null) it.remove() else g.invalidateSelf()
+        }
+    }
 
     private companion object {
         val worker = Executors.newSingleThreadExecutor()
     }
 }
+
+private fun Color.toArgbInt(): Int =
+    (0xFF shl 24) or ((red * 255f).roundToInt() shl 16) or ((green * 255f).roundToInt() shl 8) or (blue * 255f).roundToInt()
 
 @Composable
 internal fun MeshBackdrop(state: BackdropState) {
