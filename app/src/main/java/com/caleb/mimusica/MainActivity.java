@@ -454,6 +454,19 @@ public class MainActivity extends Activity implements ServiceConnection {
         });
     }
 
+    float landArtTarget = 1f;
+
+    /** Horizontal (como BitChord): la portada se encoge a 0.88 al pausar y vuelve a 1 al reproducir (500 ms, curva ease-out cúbica). */
+    void landArtScale(boolean playing) {
+        if (!land() || pArt == null) return;
+        float tgt = playing ? 1f : 0.88f;
+        if (tgt == landArtTarget) return;
+        landArtTarget = tgt;
+        pArt.animate().cancel();
+        pArt.animate().scaleX(tgt).scaleY(tgt).setStartDelay(0).setDuration(500)
+                .setInterpolator(new android.view.animation.PathInterpolator(0.215f, 0.61f, 0.355f, 1f)).start();
+    }
+
     /** Fracción del alto del fondo donde termina la portada (empieza la malla). */
     float seamFrac() {
         int H = meshWrap != null && meshWrap.getHeight() > 0 ? meshWrap.getHeight() : getResources().getDisplayMetrics().heightPixels;
@@ -1450,6 +1463,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         ncd.topMargin = dp(8);
         if (ls) nextCard.setVisibility(View.GONE); else col.addView(nextCard, ncd);
 
+        landArtTarget = 1f;
         meshBd = null;
         meshWrap = null;
         meshCol = null;
@@ -4343,6 +4357,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         if (svc == null) return;
         Track t = svc.current();
         boolean pl = svc.isPlaying();
+        landArtScale(pl);
         boolean miniWas = mini.getVisibility() == View.VISIBLE;
         mini.setVisibility(t == null ? View.GONE : View.VISIBLE);
         if (t != null && !miniWas) fadeIn(mini, 0);
@@ -4362,9 +4377,10 @@ public class MainActivity extends Activity implements ServiceConnection {
                 fadeIn(pArtist, 60);
                 fadeIn(miniTitle, 0);
                 fadeIn(miniSub, 40);
-                pArt.setScaleX(0.92f);
-                pArt.setScaleY(0.92f);
-                pArt.animate().scaleX(1f).scaleY(1f).setStartDelay(0).setDuration(340)
+                final float artBase = land() ? landArtTarget : 1f;
+                pArt.setScaleX(0.92f * artBase);
+                pArt.setScaleY(0.92f * artBase);
+                pArt.animate().scaleX(artBase).scaleY(artBase).setStartDelay(0).setDuration(340)
                         .setInterpolator(new DecelerateInterpolator()).start();
                 Art.color(this, tt, col -> {
                     if (themeFor == tt.id) applyTheme(col);
