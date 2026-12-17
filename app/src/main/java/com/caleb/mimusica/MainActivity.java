@@ -1068,6 +1068,27 @@ public class MainActivity extends Activity implements ServiceConnection {
         ask();
     }
 
+    /** Lleva la lista a la canción que está sonando, sin abrir el reproductor. */
+    void locateCurrent() {
+        Track cur = svc == null ? null : svc.current();
+        if (cur == null) {
+            Toast.makeText(this, "No hay nada sonando", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        int at = -1;
+        for (int i = 0; i < all.size(); i++) if (all.get(i).id == cur.id) { at = i; break; }
+        if (at < 0) {
+            Toast.makeText(this, "Esa canción no está en tu lista", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        showTab(1);
+        final int pos = at;
+        musicList.post(() -> {
+            musicList.setSelectionFromTop(pos, dp(90));
+            musicList.smoothScrollToPositionFromTop(pos, dp(90), 250);
+        });
+    }
+
     void buildHome() {
         pageHome = new LinearLayout(this);
         pageHome.setOrientation(LinearLayout.VERTICAL);
@@ -1086,6 +1107,9 @@ public class MainActivity extends Activity implements ServiceConnection {
         bFolder.setOnClickListener(v -> pickFolders());
         ImageButton bSet = ib(R.drawable.ic_settings, C_TXT);
         bSet.setOnClickListener(v -> showSettings());
+        ImageButton bLoc = ib(R.drawable.ic_locate, C_TXT);
+        bLoc.setOnClickListener(v -> locateCurrent());
+        head.addView(bLoc, new LinearLayout.LayoutParams(dp(40), dp(40)));
         head.addView(bFolder, new LinearLayout.LayoutParams(dp(40), dp(40)));
         head.addView(bSet, new LinearLayout.LayoutParams(dp(40), dp(40)));
         head.addView(bRef, new LinearLayout.LayoutParams(dp(40), dp(40)));

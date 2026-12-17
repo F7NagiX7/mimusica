@@ -587,7 +587,14 @@ public class PlayerService extends Service
         artEx.execute(() -> {
             Track c0 = current();
             if (c0 == null || c0.id != t.id) return;   // ya pasó a otra canción: no se gasta en decodificar
-            final Bitmap b = Art.decodeSync(app, t, 512);
+            Bitmap got = Art.decodeSync(app, t, 512);
+            for (int tries = 0; got == null && tries < 3; tries++) {   // la tarjeta SD a veces tarda en responder: se reintenta antes de dejar el icono de nota
+                try { Thread.sleep(1500); } catch (InterruptedException e) { break; }
+                Track c1 = current();
+                if (c1 == null || c1.id != t.id) return;
+                got = Art.decodeSync(app, t, 512);
+            }
+            final Bitmap b = got;
             h.post(() -> {
                 Track c = current();
                 if (c == null || c.id != t.id) return;

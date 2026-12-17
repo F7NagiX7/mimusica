@@ -27,14 +27,23 @@ final class Art {
     private Art() { }
 
     private static final int[] PAL = {0xFF2B3A55, 0xFF3D2B55, 0xFF2B5547, 0xFF55402B, 0xFF552B3A, 0xFF2B4D55};
-    private static final LruCache<Long, Bitmap> CACHE = new LruCache<Long, Bitmap>(10 * 1024 * 1024) {
+    private static final LruCache<Long, Bitmap> CACHE = new LruCache<Long, Bitmap>(
+            (int) Math.max(16L * 1024 * 1024, Math.min(Runtime.getRuntime().maxMemory() / 6, 64L * 1024 * 1024))) {
         @Override
         protected int sizeOf(Long k, Bitmap b) {
             return b.getByteCount();
         }
     };
     private static final HashSet<Long> MISS = new HashSet<>();
-    private static final ExecutorService EX = Executors.newFixedThreadPool(2);
+    /** Cola «último en llegar, primero en salir»: al bajar rápido por la lista se cargan primero las portadas que se ven ahora. */
+    private static final java.util.concurrent.LinkedBlockingDeque<Runnable> QUEUE = new java.util.concurrent.LinkedBlockingDeque<Runnable>() {
+        @Override
+        public boolean offer(Runnable r) {
+            return offerFirst(r);
+        }
+    };
+    private static final ExecutorService EX = new java.util.concurrent.ThreadPoolExecutor(3, 3, 30, java.util.concurrent.TimeUnit.SECONDS, QUEUE);
+    private static volatile Context APP;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private static int bucket(int px) {
@@ -47,6 +56,7 @@ final class Art {
     /** La portada de esta canción acaba de cambiar dentro del archivo: se usa la imagen exacta que se escribió (vacía = se quitó). */
     static void fresh(Track t, byte[] written) {
         FRESH.put(t.id, written == null ? new byte[0] : written);
+        dropThumbs(t.id);
         refreshAll();
     }
 
@@ -111,6 +121,7 @@ final class Art {
     }
 
     private static void bindImpl(Context ctx, final ImageView iv, final Track t, final int px, final String artist) {
+        if (APP == null) APP = ctx.getApplicationContext();
         final long key = artist != null ? keyOfArtist(artist, px) : keyOf(t, px);
         iv.setTag(key);
         iv.setAlpha(1f);
@@ -125,6 +136,8 @@ final class Art {
         EX.execute(new Runnable() {
             @Override
             public void run() {
+                Object cur = iv.getTag();
+                if (!(cur instanceof Long) || ((Long) cur).longValue() != key) return;   // esa fila ya muestra otra canción (se bajó rápido): no se gasta en cargarla
                 Bitmap rr = null;
                 if (artist != null) {
                     File af = artistFile(app, artist);
@@ -254,6 +267,63 @@ final class Art {
     private static Bitmap decode(Context c, Track t, int px) {
         byte[] fr = FRESH.get(t.id);
         if (fr != null) return fr.length == 0 ? null : decodeBytes(fr, px);   // cambió en esta sesión: la imagen que se escribió en el archivo
+        File thumb = px <= 400 ? thumbFile(c, t, px) : null;                     // miniatura de lista: se valida con el tamaño y la fecha del archivo
+        if (thumb != null && thumb.exists()) {
+            Bitmap tb = decodeFile(thumb, px);
+            if (tb != null) return tb;
+        }
+        Bitmap res = decodeSource(c, t, px);
+        if (res != null && thumb != null) saveThumb(thumb, res, t.id);
+        return res;
+    }
+
+    /* ---------- Miniaturas de la lista (solo para ir rápido; la portada de verdad está en el archivo) ---------- */
+
+    private static File thumbsDir(Context c) {
+        File d = new File(c.getCacheDir(), "thumbs");
+        if (!d.exists()) d.mkdirs();
+        return d;
+    }
+
+    /** Nombre ligado a la canción, a su tamaño y fecha de modificación y al tamaño: si el archivo cambia, la miniatura vieja deja de valer. */
+    private static File thumbFile(Context c, Track t, int px) {
+        String stamp = "0";
+        android.database.Cursor q = null;
+        try {
+            q = c.getContentResolver().query(t.uri(), new String[]{android.provider.MediaStore.MediaColumns.SIZE,
+                    android.provider.MediaStore.MediaColumns.DATE_MODIFIED}, null, null, null);
+            if (q != null && q.moveToFirst()) stamp = q.getLong(0) + "_" + q.getLong(1);
+            else return null;
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (q != null) q.close();
+        }
+        return new File(thumbsDir(c), "t" + t.id + "_" + stamp + "_" + bucket(px) + ".jpg");
+    }
+
+    private static void saveThumb(File f, Bitmap b, long id) {
+        try {
+            File[] old = f.getParentFile().listFiles();
+            String pre = "t" + id + "_", suf = "_" + f.getName().substring(f.getName().lastIndexOf('_') + 1);
+            if (old != null) for (File o : old) if (o.getName().startsWith(pre) && o.getName().endsWith(suf) && !o.equals(f)) o.delete();
+            java.io.FileOutputStream out = new java.io.FileOutputStream(f);
+            try {
+                b.compress(Bitmap.CompressFormat.JPEG, 90, out);
+            } finally {
+                out.close();
+            }
+        } catch (Exception ignored) { }
+    }
+
+    private static void dropThumbs(long id) {
+        Context c = APP;
+        if (c == null) return;
+        File[] fs = thumbsDir(c).listFiles();
+        if (fs != null) for (File f : fs) if (f.getName().startsWith("t" + id + "_")) f.delete();
+    }
+
+    private static Bitmap decodeSource(Context c, Track t, int px) {
         byte[] emb = embedded(c, t);                       // PRIMERO lo que trae el propio archivo (Android guarda miniaturas viejas y no siempre las actualiza)
         if (emb != null) {
             Bitmap b = decodeBytes(emb, px);
