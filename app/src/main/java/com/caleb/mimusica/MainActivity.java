@@ -183,6 +183,8 @@ public class MainActivity extends Activity implements ServiceConnection {
     LinearLayout pageHome, pageSearch, pageLib, homeBox, mini, nav;
     ScrollView homeScroll, player;
     ListView musicList, searchList, libList;
+    ImageButton locFab;
+    int locDir = 0;
     GridView albumGrid, artistGrid;
     TrackAdapter musicAdapter, searchAdapter, libAdapter;
     GroupAdapter albumAdapter, artistAdapter;
@@ -1081,12 +1083,41 @@ public class MainActivity extends Activity implements ServiceConnection {
             Toast.makeText(this, "Esa canción no está en tu lista", Toast.LENGTH_SHORT).show();
             return;
         }
-        showTab(1);
         final int pos = at;
-        musicList.post(() -> {
-            musicList.setSelectionFromTop(pos, dp(90));
-            musicList.smoothScrollToPositionFromTop(pos, dp(90), 250);
-        });
+        int first = musicList.getFirstVisiblePosition();
+        if (Math.abs(pos - first) > 25) musicList.setSelectionFromTop(Math.max(0, pos > first ? pos - 12 : pos + 12), 0);   // si está muy lejos, primero se acerca de golpe y luego se desliza
+        musicList.post(() -> musicList.smoothScrollToPositionFromTop(pos, dp(90), 350));
+    }
+
+    /** Como en Namida: el botón solo aparece cuando la canción que suena quedó fuera de la pantalla; la flecha dice hacia dónde está. */
+    void updateLocate() {
+        if (locFab == null || musicList == null) return;
+        Track cur = svc == null ? null : svc.current();
+        int dir = 0;
+        if (cur != null && musicList.getVisibility() == View.VISIBLE && playerOpen() == false) {
+            int at = -1;
+            for (int i = 0; i < all.size(); i++) if (all.get(i).id == cur.id) { at = i; break; }
+            if (at >= 0) {
+                int f = musicList.getFirstVisiblePosition(), l = musicList.getLastVisiblePosition();
+                if (at < f) dir = -1;       // está más arriba
+                else if (at > l) dir = 1;   // está más abajo
+            }
+        }
+        if (dir == locDir) return;
+        locDir = dir;
+        if (dir == 0) {
+            locFab.animate().alpha(0f).scaleX(0.8f).scaleY(0.8f).setDuration(160).withEndAction(() -> {
+                if (locDir == 0) locFab.setVisibility(View.GONE);
+            }).start();
+        } else {
+            locFab.setRotation(dir < 0 ? 180f : 0f);
+            if (locFab.getVisibility() != View.VISIBLE) {
+                locFab.setScaleX(0.8f);
+                locFab.setScaleY(0.8f);
+                locFab.setVisibility(View.VISIBLE);
+            }
+            locFab.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180).start();
+        }
     }
 
     void buildHome() {
@@ -1107,9 +1138,6 @@ public class MainActivity extends Activity implements ServiceConnection {
         bFolder.setOnClickListener(v -> pickFolders());
         ImageButton bSet = ib(R.drawable.ic_settings, C_TXT);
         bSet.setOnClickListener(v -> showSettings());
-        ImageButton bLoc = ib(R.drawable.ic_locate, C_TXT);
-        bLoc.setOnClickListener(v -> locateCurrent());
-        head.addView(bLoc, new LinearLayout.LayoutParams(dp(40), dp(40)));
         head.addView(bFolder, new LinearLayout.LayoutParams(dp(40), dp(40)));
         head.addView(bSet, new LinearLayout.LayoutParams(dp(40), dp(40)));
         head.addView(bRef, new LinearLayout.LayoutParams(dp(40), dp(40)));
@@ -1166,6 +1194,20 @@ public class MainActivity extends Activity implements ServiceConnection {
 
         content.addView(homeScroll, new FrameLayout.LayoutParams(MATCH, MATCH));
         content.addView(musicList, new FrameLayout.LayoutParams(MATCH, MATCH));
+        locFab = ib(R.drawable.ic_down, 0xFFFFFFFF);
+        android.graphics.drawable.GradientDrawable fg = new android.graphics.drawable.GradientDrawable();
+        fg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        fg.setColor(0xF2262830);
+        fg.setStroke(dp(1), 0x33FFFFFF);
+        locFab.setBackground(fg);
+        locFab.setElevation(dp(6));
+        locFab.setAlpha(0f);
+        locFab.setVisibility(View.GONE);
+        locFab.setOnClickListener(v -> locateCurrent());
+        FrameLayout.LayoutParams lfp = new FrameLayout.LayoutParams(dp(46), dp(46), Gravity.BOTTOM | Gravity.END);
+        lfp.rightMargin = dp(18);
+        lfp.bottomMargin = dp(18);
+        content.addView(locFab, lfp);
         content.addView(albumGrid, new FrameLayout.LayoutParams(MATCH, MATCH));
         content.addView(artistGrid, new FrameLayout.LayoutParams(MATCH, MATCH));
         pageHome.addView(content, new LinearLayout.LayoutParams(MATCH, 0, 1f));
@@ -4551,6 +4593,7 @@ public class MainActivity extends Activity implements ServiceConnection {
 
     void tick() {
         if (svc == null) return;
+        updateLocate();
         if (lyr != null && (playerOpen() || lyricsOpen())) renderLyrics(false);
         if (lyr != null && playerOpen() && !lyricsOpen()) startMini();
         int d = svc.dur(), p = svc.pos();
