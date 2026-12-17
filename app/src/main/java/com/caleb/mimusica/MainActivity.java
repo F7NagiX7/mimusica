@@ -1110,7 +1110,6 @@ public class MainActivity extends Activity implements ServiceConnection {
                 if (locDir == 0) locFab.setVisibility(View.GONE);
             }).start();
         } else {
-            locFab.setRotation(dir < 0 ? 180f : 0f);
             if (locFab.getVisibility() != View.VISIBLE) {
                 locFab.setScaleX(0.8f);
                 locFab.setScaleY(0.8f);
@@ -1194,19 +1193,20 @@ public class MainActivity extends Activity implements ServiceConnection {
 
         content.addView(homeScroll, new FrameLayout.LayoutParams(MATCH, MATCH));
         content.addView(musicList, new FrameLayout.LayoutParams(MATCH, MATCH));
-        locFab = ib(R.drawable.ic_down, 0xFFFFFFFF);
+        locFab = ib(R.drawable.ic_locate, 0xFFFFFFFF);
         android.graphics.drawable.GradientDrawable fg = new android.graphics.drawable.GradientDrawable();
-        fg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-        fg.setColor(0xF2262830);
-        fg.setStroke(dp(1), 0x33FFFFFF);
+        fg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        fg.setCornerRadius(dp(18));
+        fg.setColor(0xE6221E1D);
+        fg.setStroke(dp(1), 0x40FFFFFF);
         locFab.setBackground(fg);
         locFab.setElevation(dp(6));
         locFab.setAlpha(0f);
         locFab.setVisibility(View.GONE);
         locFab.setOnClickListener(v -> locateCurrent());
-        FrameLayout.LayoutParams lfp = new FrameLayout.LayoutParams(dp(46), dp(46), Gravity.BOTTOM | Gravity.END);
-        lfp.rightMargin = dp(18);
-        lfp.bottomMargin = dp(18);
+        FrameLayout.LayoutParams lfp = new FrameLayout.LayoutParams(dp(52), dp(52), Gravity.BOTTOM | Gravity.END);
+        lfp.rightMargin = dp(14);
+        lfp.bottomMargin = dp(14);
         content.addView(locFab, lfp);
         content.addView(albumGrid, new FrameLayout.LayoutParams(MATCH, MATCH));
         content.addView(artistGrid, new FrameLayout.LayoutParams(MATCH, MATCH));
