@@ -2907,62 +2907,22 @@ public class MainActivity extends Activity implements ServiceConnection {
         bar.addView(title);
         page.addView(bar);
 
-        LinearLayout list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(0, dp(4), 0, dp(40));
-
-        long tot = Stats.total(this);
-        if (tot < 1000) {
-            TextView e = tv("Todavía no hay datos.\nEscucha música un rato y vuelve aquí.", 15, C_MUT, false);
-            e.setPadding(dp(32), dp(24), dp(32), 0);
-            list.addView(e);
-        } else {
-            list.addView(sectionTitle("RESUMEN"));
-            LinearLayout c0 = settingsCard();
-            fill(c0, statRow("Tiempo escuchado", Stats.time(tot)),
-                    statRow("Reproducciones", String.valueOf(Stats.plays(this))));
-            list.addView(c0);
-
-            ArrayList<Stats.Row> songs = Stats.topSongs(this, 10);
-            list.addView(sectionTitle("CANCIONES MÁS ESCUCHADAS"));
-            LinearLayout c1 = settingsCard();
-            View[] sr = new View[songs.size()];
-            for (int i = 0; i < sr.length; i++) {
-                Stats.Row r = songs.get(i);
-                sr[i] = statRow((i + 1) + ".  " + r.name, (r.sub.isEmpty() ? "" : r.sub + " · ") + r.plays + (r.plays == 1 ? " vez" : " veces") + " · " + Stats.time(r.ms));
-            }
-            fill(c1, sr);
-            list.addView(c1);
-
-            ArrayList<Stats.Row> arts = Stats.topArtists(this, 10);
-            list.addView(sectionTitle("ARTISTAS MÁS ESCUCHADOS"));
-            LinearLayout c2 = settingsCard();
-            View[] ar = new View[arts.size()];
-            for (int i = 0; i < ar.length; i++) {
-                Stats.Row r = arts.get(i);
-                ar[i] = statRow((i + 1) + ".  " + r.name, Stats.time(r.ms));
-            }
-            fill(c2, ar);
-            list.addView(c2);
-
-            list.addView(sectionTitle("DATOS"));
-            LinearLayout c3 = settingsCard();
-            fill(c3, valueRow("Borrar estadísticas", "Vuelve todo a cero", () ->
-                    new android.app.AlertDialog.Builder(this)
-                            .setTitle("¿Borrar las estadísticas?")
-                            .setMessage("Se pierde el historial de escucha. Tus canciones y letras no se tocan.")
-                            .setPositiveButton("Borrar", (dg, w) -> {
-                                Stats.clear(this);
-                                d.dismiss();
-                                showStats();
-                            })
-                            .setNegativeButton("Cancelar", null)
-                            .show()));
-            list.addView(c3);
-        }
-        ScrollView sv = new ScrollView(this);
-        sv.addView(list);
-        page.addView(sv, new LinearLayout.LayoutParams(MATCH, 0, 1f));
+        TextView clr = tv("Borrar", 14, C_MUT, false);
+        clr.setPadding(dp(14), dp(10), dp(8), dp(10));
+        clr.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
+                .setTitle("¿Borrar las estadísticas?")
+                .setMessage("Se pierde el historial de escucha. Tus canciones y letras no se tocan.")
+                .setPositiveButton("Borrar", (dg, w) -> {
+                    Stats.clear(this);
+                    d.dismiss();
+                    showStats();
+                })
+                .setNegativeButton("Cancelar", null)
+                .show());
+        bar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        bar.addView(clr);
+        StatsUi ui = new StatsUi(this, acc, all, albums.size(), artists.size());
+        page.addView(ui.view(), new LinearLayout.LayoutParams(MATCH, 0, 1f));
         d.setContentView(page);
         d.show();
     }

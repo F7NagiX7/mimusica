@@ -186,6 +186,34 @@ public class PlayerService extends Service
             plays = 1;
         }
         Stats.add(this, t, d, plays);
+        if (plays > 0) logPlay(t);
+    }
+
+    /** Guarda la reproducción en el historial con su género y calidad (se lee del archivo en segundo plano). */
+    private void logPlay(final Track t) {
+        final Context app = getApplicationContext();
+        new Thread(() -> {
+            String genre = "";
+            int kbps = 0;
+            boolean lossless = false;
+            android.media.MediaMetadataRetriever m = new android.media.MediaMetadataRetriever();
+            try {
+                m.setDataSource(app, t.uri());
+                String g = m.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_GENRE);
+                if (g != null) genre = g.trim();
+                String b = m.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_BITRATE);
+                if (b != null) kbps = Integer.parseInt(b.trim()) / 1000;
+                String mt = m.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_MIMETYPE);
+                if (mt != null) {
+                    mt = mt.toLowerCase(java.util.Locale.ROOT);
+                    lossless = mt.contains("flac") || mt.contains("wav") || mt.contains("alac") || mt.contains("aiff") || mt.contains("ape");
+                }
+            } catch (Exception ignored) {
+            } finally {
+                try { m.release(); } catch (Exception ignored) { }
+            }
+            Stats.addPlay(app, t, genre, kbps, lossless);
+        }).start();
     }
     private BroadcastReceiver volRx;
 

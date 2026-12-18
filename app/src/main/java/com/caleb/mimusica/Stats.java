@@ -3,6 +3,10 @@ package com.caleb.mimusica;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileReader;
+import java.io.FileWriter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -35,14 +39,89 @@ final class Stats {
             e.putInt("ptot", sp.getInt("ptot", 0) + plays);
         }
         e.putString("n:" + t.id, t.title + "\n" + t.artist);
+        if (ms > 0) {
+            String dk = "dm:" + dayOf(System.currentTimeMillis());
+            e.putLong(dk, sp.getLong(dk, 0) + ms);
+        }
         e.apply();
+    }
+
+    /* ---------- Historial: una línea por reproducción (para gráficas por día, hora, género…) ---------- */
+
+    /** Una reproducción guardada en el historial. */
+    static final class Rec {
+        long ts, id;
+        String title, artist, album, genre;
+        int kbps;
+        boolean lossless;
+        long day;
+    }
+
+    private static File histFile(Context c) { return new File(c.getFilesDir(), "history.tsv"); }
+
+    private static String clean(String s) {
+        return s == null ? "" : s.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ');
+    }
+
+    /** Día local (número de días desde 1970) de una marca de tiempo. */
+    static long dayOf(long ts) {
+        return (ts + java.util.TimeZone.getDefault().getOffset(ts)) / 86400000L;
+    }
+
+    static long dayMs(Context c, long day) { return p(c).getLong("dm:" + day, 0); }
+
+    static synchronized void addPlay(Context c, Track t, String genre, int kbps, boolean lossless) {
+        try {
+            FileWriter w = new FileWriter(histFile(c), true);
+            try {
+                w.write(System.currentTimeMillis() + "\t" + t.id + "\t" + clean(t.title) + "\t" + clean(t.artist) + "\t"
+                        + clean(t.album) + "\t" + clean(genre) + "\t" + kbps + "\t" + (lossless ? 1 : 0) + "\n");
+            } finally {
+                w.close();
+            }
+        } catch (Exception ignored) { }
+    }
+
+    static synchronized ArrayList<Rec> history(Context c) {
+        ArrayList<Rec> out = new ArrayList<>();
+        File f = histFile(c);
+        if (!f.exists()) return out;
+        try {
+            BufferedReader r = new BufferedReader(new FileReader(f));
+            try {
+                String ln;
+                while ((ln = r.readLine()) != null) {
+                    String[] a = ln.split("\t", -1);
+                    if (a.length < 8) continue;
+                    try {
+                        Rec x = new Rec();
+                        x.ts = Long.parseLong(a[0]);
+                        x.id = Long.parseLong(a[1]);
+                        x.title = a[2];
+                        x.artist = a[3];
+                        x.album = a[4];
+                        x.genre = a[5];
+                        x.kbps = Integer.parseInt(a[6]);
+                        x.lossless = "1".equals(a[7]);
+                        x.day = dayOf(x.ts);
+                        out.add(x);
+                    } catch (NumberFormatException ignored) { }
+                }
+            } finally {
+                r.close();
+            }
+        } catch (Exception ignored) { }
+        return out;
     }
 
     static long total(Context c) { return p(c).getLong("tot", 0); }
 
     static int plays(Context c) { return p(c).getInt("ptot", 0); }
 
-    static void clear(Context c) { p(c).edit().clear().apply(); }
+    static synchronized void clear(Context c) {
+        p(c).edit().clear().apply();
+        histFile(c).delete();
+    }
 
     /** Canciones más escuchadas (por tiempo), hasta max. */
     static ArrayList<Row> topSongs(Context c, int max) {
