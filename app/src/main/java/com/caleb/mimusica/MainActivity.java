@@ -2251,6 +2251,31 @@ public class MainActivity extends Activity implements ServiceConnection {
         box.addView(ea);
         box.addView(eb);
         box.addView(eg);
+        final TextView bg = tv("Buscar género en internet", 14, acc, true);
+        bg.setPadding(dp(4), dp(10), dp(4), dp(10));
+        bg.setOnClickListener(v -> {
+            final String qt = et.getText().toString().trim(), qa = ea.getText().toString().trim();
+            bg.setText("Buscando…");
+            bg.setEnabled(false);
+            new Thread(() -> {
+                String g = null;
+                boolean err = false;
+                try {
+                    g = Online.genre(qt.isEmpty() ? t.title : qt, qa.isEmpty() ? t.artist : qa);
+                } catch (Exception e) {
+                    err = true;
+                }
+                final String gf = g;
+                final boolean ef = err;
+                h.post(() -> {
+                    bg.setText("Buscar género en internet");
+                    bg.setEnabled(true);
+                    if (gf != null) eg.setText(gf);
+                    else Toast.makeText(this, ef ? "No hay conexión" : "No encontré el género de esta canción", Toast.LENGTH_SHORT).show();
+                });
+            }).start();
+        });
+        box.addView(bg);
         new AlertDialog.Builder(this)
                 .setTitle("Editar etiquetas")
                 .setView(box)

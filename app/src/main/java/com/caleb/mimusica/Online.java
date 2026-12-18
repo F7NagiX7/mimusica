@@ -242,6 +242,32 @@ final class Online {
         }
     }
 
+    /** Busca el género de una canción en iTunes por título y artista. Devuelve null si no hay un resultado que coincida. */
+    static String genre(String rawTitle, String rawArtist) throws IOException {
+        String title = cleanTitle(rawTitle), artist = cleanArtist(rawArtist);
+        if (title.isEmpty()) return null;
+        String body = get("https://itunes.apple.com/search?media=music&entity=song&limit=10&lang=es_es&term="
+                + enc((artist + " " + title).trim()), null);
+        if (body == null) return null;
+        try {
+            JSONArray rs = new JSONObject(body).optJSONArray("results");
+            if (rs == null) return null;
+            String fallback = null;
+            for (int i = 0; i < rs.length(); i++) {
+                JSONObject o = rs.getJSONObject(i);
+                String g = o.optString("primaryGenreName", "").trim();
+                if (g.isEmpty()) continue;
+                boolean t = norm(o.optString("trackName")).equals(norm(title)) || like(title, o.optString("trackName"));
+                boolean a = artist.isEmpty() || like(artist, o.optString("artistName"));
+                if (t && a) return g;
+                if (fallback == null && t) fallback = g;
+            }
+            return artist.isEmpty() ? fallback : null;
+        } catch (org.json.JSONException e) {
+            return null;
+        }
+    }
+
     private static String enc(String s) throws IOException {
         return URLEncoder.encode(s, "UTF-8");
     }
