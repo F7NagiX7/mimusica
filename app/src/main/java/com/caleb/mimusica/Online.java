@@ -248,9 +248,9 @@ final class Online {
         if (title.isEmpty()) return null;
         IOException fail = null;
         String g = null;
-        try { g = genreItunes(title, artist); } catch (IOException e) { fail = e; }
+        try { g = genreBrainz(title, artist); } catch (IOException e) { fail = e; }          // el más específico (indie pop, bedroom pop…)
+        if (g == null) try { g = genreItunes(title, artist); } catch (IOException e) { fail = e; }
         if (g == null) try { g = genreDeezer(title, artist); } catch (IOException e) { fail = e; }
-        if (g == null) try { g = genreBrainz(title, artist); } catch (IOException e) { fail = e; }
         if (g == null && fail != null) throw fail;   // si todas fallaron por falta de conexión, se avisa
         return g;
     }
@@ -297,6 +297,25 @@ final class Online {
                 if (!like(title, o.optString("title"))) continue;
                 String best = null;
                 int bc = -1;
+                JSONArray ac = o.optJSONArray("artist-credit");           // primero los géneros del artista (más precisos)
+                String aid = ac != null && ac.length() > 0 && ac.getJSONObject(0).optJSONObject("artist") != null
+                        ? ac.getJSONObject(0).getJSONObject("artist").optString("id", "") : "";
+                if (!aid.isEmpty() && (artist.isEmpty() || like(artist, ac.getJSONObject(0).optString("name")))) {
+                    try { Thread.sleep(1100); } catch (InterruptedException ignored) { }   // MusicBrainz pide máximo 1 consulta por segundo
+                    String ab = get("https://musicbrainz.org/ws/2/artist/" + aid + "?inc=genres&fmt=json", null);
+                    if (ab != null) {
+                        JSONArray ga = new JSONObject(ab).optJSONArray("genres");
+                        if (ga != null) for (int k = 0; k < ga.length(); k++) {
+                            JSONObject x = ga.getJSONObject(k);
+                            if (x.optInt("count", 0) > bc) {
+                                bc = x.optInt("count", 0);
+                                best = x.optString("name", "");
+                            }
+                        }
+                    }
+                }
+                if (best != null && !best.isEmpty()) return best.substring(0, 1).toUpperCase(Locale.ROOT) + best.substring(1);
+                bc = -1;
                 JSONArray tg = o.optJSONArray("tags");
                 if (tg != null) for (int k = 0; k < tg.length(); k++) {
                     JSONObject x = tg.getJSONObject(k);
