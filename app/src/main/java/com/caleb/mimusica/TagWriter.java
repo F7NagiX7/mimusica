@@ -25,11 +25,11 @@ final class TagWriter {
 
     /** Qué cambiar en el archivo; null = no tocar. */
     static final class Edits {
-        String lyrics, title, artist, album;
+        String lyrics, title, artist, album, genre;
         byte[] cover;
 
         boolean tags() {
-            return title != null || artist != null || album != null;
+            return title != null || artist != null || album != null || genre != null;
         }
     }
 
@@ -58,7 +58,13 @@ final class TagWriter {
                 if (in == null) return ERROR;
                 copy(in, o);
             }
-            int kind = TagCore.rewrite(src, dst, ed.lyrics, ed.title, ed.artist, ed.album, ed.cover);
+            int kind;
+            TagCore.genreEdit = ed.genre;
+            try {
+                kind = TagCore.rewrite(src, dst, ed.lyrics, ed.title, ed.artist, ed.album, ed.cover);
+            } finally {
+                TagCore.genreEdit = null;
+            }
             if (kind == TagCore.UNSUPPORTED) return UNSUPPORTED;
             if (ed.lyrics != null) {
                 String back;
@@ -75,6 +81,7 @@ final class TagWriter {
                 if (ed.title != null && ed.title.isEmpty()) gone.add("©nam");
                 if (ed.artist != null && ed.artist.isEmpty()) gone.add("©ART");
                 if (ed.album != null && ed.album.isEmpty()) gone.add("©alb");
+                if (ed.genre != null) gone.add("gnre");
                 if (ed.cover != null && ed.cover.length == 0) gone.add("covr");
                 if (!TagCore.mp4Ok(src, dst, gone)) {
                     why = "M4A: " + TagCore.why;

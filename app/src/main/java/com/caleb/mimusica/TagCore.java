@@ -21,6 +21,9 @@ final class TagCore {
     /** Motivo del último rechazo (para mostrarlo en el aviso). */
     static volatile String why = "";
 
+    /** Género nuevo para esta escritura (null = no se toca, "" = quitar). Lo fija TagWriter justo antes de reescribir. */
+    static volatile String genreEdit = null;
+
     static int rewrite(File src, File dst, String lyrics) throws IOException {
         return rewrite(src, dst, lyrics, null, null, null);
     }
@@ -120,6 +123,7 @@ final class TagCore {
                 if (title != null && id.equals("TIT2")) drop = true;
                 if (artist != null && id.equals("TPE1")) drop = true;
                 if (album != null && id.equals("TALB")) drop = true;
+                if (genreEdit != null && id.equals("TCON")) drop = true;
                 if (cover != null && id.equals("APIC")) drop = true;
                 if (lyrics != null && id.equals("TXXX") && fs >= 2) {
                     String d = new String(fr, 11, (int) Math.min(fs - 1, 40), StandardCharsets.ISO_8859_1)
@@ -134,6 +138,7 @@ final class TagCore {
         if (title != null) added.add(textFrame("TIT2", title, ver));
         if (artist != null) added.add(textFrame("TPE1", artist, ver));
         if (album != null) added.add(textFrame("TALB", album, ver));
+        if (genreEdit != null && !genreEdit.isEmpty()) added.add(textFrame("TCON", genreEdit, ver));
         if (cover != null && cover.length > 0) {
             byte[] mime = mimeOf(cover).getBytes(StandardCharsets.ISO_8859_1);
             byte[] body2 = new byte[1 + mime.length + 1 + 1 + 1 + cover.length];   // codificación, MIME\0, tipo, descripción\0, datos
@@ -295,6 +300,7 @@ final class TagCore {
                     if (title != null && k.equals("TITLE")) continue;
                     if (artist != null && k.equals("ARTIST")) continue;
                     if (album != null && k.equals("ALBUM")) continue;
+                    if (genreEdit != null && k.equals("GENRE")) continue;
                     comments.add(c);
                 }
             }
@@ -303,6 +309,7 @@ final class TagCore {
         if (title != null) comments.add(("TITLE=" + title).getBytes(StandardCharsets.UTF_8));
         if (artist != null) comments.add(("ARTIST=" + artist).getBytes(StandardCharsets.UTF_8));
         if (album != null) comments.add(("ALBUM=" + album).getBytes(StandardCharsets.UTF_8));
+        if (genreEdit != null && !genreEdit.isEmpty()) comments.add(("GENRE=" + genreEdit).getBytes(StandardCharsets.UTF_8));
         putLe32(v, vendor.length);
         v.write(vendor);
         putLe32(v, comments.size());
@@ -539,6 +546,10 @@ final class TagCore {
         if (artist != null) setItem(ilst, "©ART", item("©ART", 1, u8(artist)), artist.isEmpty());
         if (album != null) setItem(ilst, "©alb", item("©alb", 1, u8(album)), album.isEmpty());
         if (lyrics != null) setItem(ilst, "©lyr", item("©lyr", 1, u8(lyrics)), lyrics.isEmpty());
+        if (genreEdit != null) {
+            setItem(ilst, "gnre", null, true);                                  // el género numérico antiguo se quita para que no contradiga al nuevo
+            setItem(ilst, "©gen", item("©gen", 1, u8(genreEdit)), genreEdit.isEmpty());
+        }
         if (cover != null) setItem(ilst, "covr", cover.length > 0 ? item("covr", mimeOf(cover).equals("image/png") ? 14 : 13, cover) : null, cover.length == 0);
         java.util.List<Box> mk = new java.util.ArrayList<>(metaKids);
         mk.add(new Box("ilst", ser(ilst)));
@@ -553,6 +564,10 @@ final class TagCore {
         if (artist != null) touched.add("©ART");
         if (album != null) touched.add("©alb");
         if (lyrics != null) touched.add("©lyr");
+        if (genreEdit != null) {
+            touched.add("©gen");
+            touched.add("gnre");
+        }
         if (cover != null) touched.add("covr");
         java.util.List<Box> nm = new java.util.ArrayList<>();
         boolean put = false;

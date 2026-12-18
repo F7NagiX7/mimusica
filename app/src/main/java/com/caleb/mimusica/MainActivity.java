@@ -2153,7 +2153,6 @@ public class MainActivity extends Activity implements ServiceConnection {
         }
         panel.addView(menuItem(R.drawable.ic_edit, "Editar etiquetas", d, () -> editTags(t)));
         panel.addView(menuItem(R.drawable.ic_search, "Buscar carátula en internet", d, () -> coverSearch(t)));
-        panel.addView(menuItem(R.drawable.ic_search, "Diagnóstico de carátula", d, () -> coverDiag(t)));
         panel.addView(menuItem(R.drawable.ic_share, "Compartir", d, () -> {
             Intent si = new Intent(Intent.ACTION_SEND);
             si.setType("audio/*");
@@ -2227,12 +2226,31 @@ public class MainActivity extends Activity implements ServiceConnection {
         eb.setHint("Álbum");
         eb.setText(t.album);
         eb.setSingleLine(true);
+        final EditText eg = new EditText(this);
+        eg.setHint("Género (ej. Pop, Rock, Cumbia)");
+        eg.setSingleLine(true);
+        final String[] g0 = {""};
+        new Thread(() -> {                                                   // se lee el género actual del archivo para mostrarlo
+            android.media.MediaMetadataRetriever m = new android.media.MediaMetadataRetriever();
+            try {
+                m.setDataSource(this, t.uri());
+                String g = m.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_GENRE);
+                if (g != null) g0[0] = g.trim();
+            } catch (Exception ignored) {
+            } finally {
+                try { m.release(); } catch (Exception ignored) { }
+            }
+            h.post(() -> {
+                if (eg.getText().length() == 0 && !g0[0].isEmpty()) eg.setText(g0[0]);
+            });
+        }).start();
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(20), dp(8), dp(20), 0);
         box.addView(et);
         box.addView(ea);
         box.addView(eb);
+        box.addView(eg);
         new AlertDialog.Builder(this)
                 .setTitle("Editar etiquetas")
                 .setView(box)
@@ -2244,6 +2262,8 @@ public class MainActivity extends Activity implements ServiceConnection {
                     if (!nt.isEmpty() && !nt.equals(t.title)) e.title = nt;
                     if (!na.isEmpty() && !na.equals(t.artist)) e.artist = na;
                     if (!nb.isEmpty() && !nb.equals(t.album)) e.album = nb;
+                    String ng = eg.getText().toString().trim();
+                    if (!ng.isEmpty() && !ng.equals(g0[0])) e.genre = ng;
                     if (!e.tags()) {
                         Toast.makeText(this, "No cambió nada", Toast.LENGTH_SHORT).show();
                         return;
