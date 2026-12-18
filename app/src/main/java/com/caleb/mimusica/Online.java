@@ -246,6 +246,74 @@ final class Online {
     static String genre(String rawTitle, String rawArtist) throws IOException {
         String title = cleanTitle(rawTitle), artist = cleanArtist(rawArtist);
         if (title.isEmpty()) return null;
+        IOException fail = null;
+        String g = null;
+        try { g = genreItunes(title, artist); } catch (IOException e) { fail = e; }
+        if (g == null) try { g = genreDeezer(title, artist); } catch (IOException e) { fail = e; }
+        if (g == null) try { g = genreBrainz(title, artist); } catch (IOException e) { fail = e; }
+        if (g == null && fail != null) throw fail;   // si todas fallaron por falta de conexión, se avisa
+        return g;
+    }
+
+    /** Deezer: la canción trae su álbum y el álbum trae el género. */
+    private static String genreDeezer(String title, String artist) throws IOException {
+        String body = get("https://api.deezer.com/search?limit=8&q=" + enc((artist.isEmpty() ? "" : "artist:\"" + artist + "\" ") + "track:\"" + title + "\""), null);
+        if (body == null) return null;
+        try {
+            JSONArray rs = new JSONObject(body).optJSONArray("data");
+            if (rs == null) return null;
+            for (int i = 0; i < rs.length(); i++) {
+                JSONObject o = rs.getJSONObject(i);
+                if (!like(title, o.optString("title"))) continue;
+                JSONObject ar = o.optJSONObject("artist");
+                if (!artist.isEmpty() && ar != null && !like(artist, ar.optString("name"))) continue;
+                JSONObject al = o.optJSONObject("album");
+                if (al == null || al.optLong("id", 0) == 0) continue;
+                String ab = get("https://api.deezer.com/album/" + al.optLong("id"), null);
+                if (ab == null) continue;
+                JSONObject gs = new JSONObject(ab).optJSONObject("genres");
+                JSONArray ga = gs == null ? null : gs.optJSONArray("data");
+                if (ga != null && ga.length() > 0) {
+                    String n = ga.getJSONObject(0).optString("name", "").trim();
+                    if (!n.isEmpty()) return n;
+                }
+            }
+        } catch (org.json.JSONException e) {
+            return null;
+        }
+        return null;
+    }
+
+    /** MusicBrainz: etiquetas que la comunidad le pone a la canción o al artista (la más votada). */
+    private static String genreBrainz(String title, String artist) throws IOException {
+        String q = "recording:\"" + title + "\"" + (artist.isEmpty() ? "" : " AND artist:\"" + artist + "\"");
+        String body = get("https://musicbrainz.org/ws/2/recording/?fmt=json&limit=5&query=" + enc(q), null);
+        if (body == null) return null;
+        try {
+            JSONArray rs = new JSONObject(body).optJSONArray("recordings");
+            if (rs == null) return null;
+            for (int i = 0; i < rs.length(); i++) {
+                JSONObject o = rs.getJSONObject(i);
+                if (!like(title, o.optString("title"))) continue;
+                String best = null;
+                int bc = -1;
+                JSONArray tg = o.optJSONArray("tags");
+                if (tg != null) for (int k = 0; k < tg.length(); k++) {
+                    JSONObject x = tg.getJSONObject(k);
+                    if (x.optInt("count", 0) > bc) {
+                        bc = x.optInt("count", 0);
+                        best = x.optString("name", "");
+                    }
+                }
+                if (best != null && !best.isEmpty()) return best.substring(0, 1).toUpperCase(Locale.ROOT) + best.substring(1);
+            }
+        } catch (org.json.JSONException e) {
+            return null;
+        }
+        return null;
+    }
+
+    private static String genreItunes(String title, String artist) throws IOException {
         String body = get("https://itunes.apple.com/search?media=music&entity=song&limit=10&lang=es_es&term="
                 + enc((artist + " " + title).trim()), null);
         if (body == null) return null;
