@@ -190,6 +190,14 @@ public class SelfTestActivity extends Activity {
                 String ly = Lyrics.read(in);
                 check(tag + ": la letra se lee del archivo", ly != null && ly.contains("mundo"));
             }
+            e = new TagWriter.Edits();
+            e.lyrics = "[00:01.00]hola corregida\n[00:02.00]mundo corregido\n[00:03.00]tercera línea con ñ y acentos áéí";
+            rc = TagWriter.write(this, u, e, getCacheDir());
+            check(tag + ": reemplazar una letra que ya existía (rc=" + rc + " " + TagWriter.why + ")", rc == TagWriter.OK);
+            try (InputStream in = getContentResolver().openInputStream(u)) {
+                String ly = Lyrics.read(in);
+                check(tag + ": el archivo trae la letra corregida y no la anterior", ly != null && ly.contains("mundo corregido") && ly.contains("áéí") && !ly.contains("[00:02.00]mundo\n"));
+            }
             got = Art.embedded(this, t);
             check(tag + ": al escribir la letra la portada sigue", got != null && Arrays.equals(got, B));
 
