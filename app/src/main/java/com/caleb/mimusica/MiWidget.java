@@ -117,6 +117,7 @@ public class MiWidget extends AppWidgetProvider {
 
     /** Lo llama el reproductor cada vez que cambia algo. */
     static void push(Context c, Track t, boolean playing, boolean fav, boolean shuf, Bitmap art) {
+        PlayerTile.state(c, t != null, playing);   // el botón de ajustes rápidos sigue el mismo estado
         try {
             AppWidgetManager m = AppWidgetManager.getInstance(c);
             int[] ids = m.getAppWidgetIds(new ComponentName(c, MiWidget.class));
