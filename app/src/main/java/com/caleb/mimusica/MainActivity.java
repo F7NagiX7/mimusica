@@ -1467,10 +1467,16 @@ public class MainActivity extends Activity implements ServiceConnection {
         /* una línea de la letra: al tocarla se abre la letra grande */
         lyricsCard = new LinearLayout(this);
         lyricsCard.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView lyrNote = new ImageView(this);
+        lyrNote.setImageResource(R.drawable.ic_note);
+        lyrNote.setColorFilter(0x99FFFFFF);
+        LinearLayout.LayoutParams lnp = new LinearLayout.LayoutParams(dp(18), dp(18));
+        lnp.rightMargin = dp(8);
+        lyricsCard.addView(lyrNote, lnp);
         lyrBody = tv("", 16, 0x80FFFFFF, false);
         lyrBody.setMaxLines(1);
         lyrBody.setEllipsize(TextUtils.TruncateAt.END);
-        lyrBody.setMaxWidth(dm.widthPixels - dp(110));
+        lyrBody.setMaxWidth(dm.widthPixels - dp(134));
         lyricsCard.addView(lyrBody, new LinearLayout.LayoutParams(WRAP, WRAP));
         TextView chev = tv("›", 22, 0x99FFFFFF, false);
         chev.setPadding(dp(8), 0, 0, 0);

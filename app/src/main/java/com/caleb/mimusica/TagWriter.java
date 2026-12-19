@@ -74,6 +74,10 @@ final class TagWriter {
                 if (back == null || back.isEmpty()) {
                     why = "la letra no se pudo leer de vuelta";
                     return ERROR;
+                }
+                if (!sameLyrics(back, ed.lyrics)) {
+                    why = "la copia de trabajo no quedó con la letra nueva";
+                    return ERROR;
                 }      // si no se puede leer de vuelta, no se escribe
             }
             if (kind == TagCore.MP4) {
@@ -107,6 +111,20 @@ final class TagWriter {
                 }
                 return ERROR;
             }
+            if (ed.lyrics != null) {
+                // comprobación final: se vuelve a leer el archivo REAL y su letra tiene que ser la nueva (antes solo se miraba que hubiera alguna)
+                String real;
+                try (java.io.InputStream in = cr.openInputStream(uri)) {
+                    real = in == null ? null : Lyrics.read(in);
+                } catch (IOException e) {
+                    why = "no pude releer el archivo: " + e.getMessage();
+                    return ERROR;
+                }
+                if (!sameLyrics(real, ed.lyrics)) {
+                    why = real == null ? "el archivo quedó sin letra al releerlo" : "el archivo real sigue con otra letra al releerlo";
+                    return ERROR;
+                }
+            }
             if (ed.cover != null && (kind == TagCore.MP3 || kind == TagCore.MP4)) {
                 // comprobación final: se vuelve a leer el archivo REAL (no la copia de trabajo) y su portada tiene que ser la nueva
                 try (java.io.InputStream in = cr.openInputStream(uri); OutputStream o2 = new java.io.FileOutputStream(dst)) {
@@ -135,6 +153,14 @@ final class TagWriter {
 
     /** Motivo del último fallo (se muestra en el aviso para poder corregirlo). */
     static String why = "";
+
+    /** ¿Es la misma letra? (sin contar saltos de línea de Windows ni espacios en los extremos). */
+    private static boolean sameLyrics(String a, String b) {
+        if (a == null || b == null) return false;
+        String x = a.replace("\r\n", "\n").replace('\r', '\n').trim();
+        String y = Lyrics.repair(b.replace("\r\n", "\n").replace('\r', '\n').trim());
+        return x.equals(y);
+    }
 
     /** Lee la portada del archivo ya escrito, directamente de sus bytes, y comprueba que es la que se quería. */
     private static boolean coverReads(File f, byte[] want) {
