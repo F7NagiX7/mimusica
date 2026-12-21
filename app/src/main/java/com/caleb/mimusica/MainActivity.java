@@ -367,8 +367,16 @@ public class MainActivity extends Activity implements ServiceConnection {
             super.onSizeChanged(w, h, ow, oh);
             topH = Math.min(h * 0.2f, dp(110));
             topP.setShader(new android.graphics.LinearGradient(0, 0, 0, topH, 0x61000000, 0x00000000, android.graphics.Shader.TileMode.CLAMP));
-            fp.setShader(new android.graphics.LinearGradient(0, h * 0.58f, 0, h,
-                    0x00000000, 0xFF000000, android.graphics.Shader.TileMode.CLAMP));
+            int n = 16;                                   // BitChord: alpha = smootherStep(t) repartido en 16 tramos, no una recta
+            int[] cs = new int[n + 1];
+            float[] ps = new float[n + 1];
+            for (int i = 0; i <= n; i++) {
+                float t = i / (float) n;
+                float e = t * t * t * (t * (t * 6f - 15f) + 10f);
+                cs[i] = ((int) (e * 255f + 0.5f) << 24);
+                ps[i] = t;
+            }
+            fp.setShader(new android.graphics.LinearGradient(0, h * 0.58f, 0, h, cs, ps, android.graphics.Shader.TileMode.CLAMP));
         }
         @Override protected void onDraw(android.graphics.Canvas c) {
             if (noFade) { super.onDraw(c); return; }
@@ -1485,7 +1493,7 @@ public class MainActivity extends Activity implements ServiceConnection {
 
         /* barra de tiempo gruesa */
         pSeek = new SeekBar(this);
-        pSeek.setProgressDrawable(barDrawable(ls ? dp(7) : dp(9), pale()));
+        pSeek.setProgressDrawable(barDrawable(ls ? dp(6) : dp(7), pale()));
         seekFill = lastFill;
         GradientDrawable th = new GradientDrawable();
         th.setShape(GradientDrawable.OVAL);
@@ -1538,7 +1546,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         vl.setColorFilter(0xE6FFFFFF);
         vol.addView(vl, new LinearLayout.LayoutParams(dp(22), dp(22)));
         volSeek = new SeekBar(this);
-        volSeek.setProgressDrawable(barDrawable(ls ? dp(6) : dp(7), pale()));
+        volSeek.setProgressDrawable(barDrawable(ls ? dp(6) : dp(6), pale()));
         volFill = lastFill;
         GradientDrawable th2 = new GradientDrawable();
         th2.setShape(GradientDrawable.OVAL);
@@ -1599,7 +1607,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         nextCard.setOrientation(LinearLayout.VERTICAL);
         nextCard.setBackground(glass(dp(22)));
         nextCard.setPadding(dp(14), dp(12), dp(14), dp(12));
-        nextCard.addView(tv("A continuación", 12, C_MUT, true));
+        nextCard.addView(tv("A continuación", 12, 0xB3FFFFFF, true));
         LinearLayout nr = new LinearLayout(this);
         nr.setGravity(Gravity.CENTER_VERTICAL);
         nArt = new ImageView(this);
@@ -1607,8 +1615,8 @@ public class MainActivity extends Activity implements ServiceConnection {
         nr.addView(nArt, new LinearLayout.LayoutParams(dp(44), dp(44)));
         LinearLayout nc = new LinearLayout(this);
         nc.setOrientation(LinearLayout.VERTICAL);
-        nTitle = one(tv("", 14, C_TXT, true));
-        nArtist = one(tv("", 12, C_MUT, false));
+        nTitle = one(tv("", 14, 0xFFFFFFFF, true));
+        nArtist = one(tv("", 12, 0xB3FFFFFF, false));
         nc.addView(nTitle);
         nc.addView(nArtist);
         LinearLayout.LayoutParams ncp = new LinearLayout.LayoutParams(0, WRAP, 1f);
@@ -1634,7 +1642,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             bh.setStyle(Store.flag(this, "bggrad", false) ? com.caleb.mimusica.nowplaying.BackdropKt.STYLE_GRADIENT : com.caleb.mimusica.nowplaying.BackdropKt.STYLE_MESH);
             if (pMore != null) pMore.setBackground(bh.glass(1000f, dp(1), 0));       // botones redondos: vidrio esmerilado
             if (ls && pHeart != null) pHeart.setBackground(bh.glass(1000f, dp(1), 0));
-            if (!ls) nextCard.setBackground(bh.glass(dp(22), dp(1), 0));     // vidrio esmerilado real: se ve el fondo desenfocado detrás
+            if (!ls) nextCard.setBackground(bh.glass(dp(22), dp(1), 84));     // vidrio esmerilado real: se ve el fondo desenfocado detrás
             bh.onReady = () -> { if (meshBd == bh) { Bitmap pv = bh.preview(seamFrac()); tintBars(pv); navTint(pv); } };
             FrameLayout wrap = new FrameLayout(this);
             wrap.addView(bh.getView(), new FrameLayout.LayoutParams(MATCH, MATCH));
@@ -1695,10 +1703,10 @@ public class MainActivity extends Activity implements ServiceConnection {
                     pDur.setText("-" + fmt(Math.max(0, s.getMax() - p)));
                 }
             }
-            @Override public void onStartTrackingTouch(SeekBar s) { dragging = true; growBar(s, ls ? 7 : 9, ls ? 12 : 14); artDrag = true; landArtScale(svc != null && svc.isPlaying()); }
+            @Override public void onStartTrackingTouch(SeekBar s) { dragging = true; growBar(s, ls ? 6 : 7, ls ? 10 : 11); artDrag = true; landArtScale(svc != null && svc.isPlaying()); }
             @Override public void onStopTrackingTouch(SeekBar s) {
                 dragging = false;
-                growBar(s, ls ? 12 : 14, ls ? 7 : 9);
+                growBar(s, ls ? 10 : 11, ls ? 6 : 7);
                 artDrag = false;
                 landArtScale(svc != null && svc.isPlaying());
                 if (svc != null) svc.seekTo(s.getProgress());
