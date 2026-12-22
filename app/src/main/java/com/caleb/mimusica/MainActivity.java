@@ -2615,6 +2615,50 @@ public class MainActivity extends Activity implements ServiceConnection {
     }
 
     LyrLine[] lines = new LyrLine[0];
+
+    /* ---- Sincronía por el audio: decodifica la canción una vez y coloca las palabras donde suena la voz ---- */
+    final ExecutorService envEx = Executors.newSingleThreadExecutor();
+    byte[] envData;
+    long envFor = -1, anaOff;
+    long[][] anaS, anaE;
+
+    void startEnv(final Track t) {
+        envData = null;
+        envFor = -1;
+        anaS = null;
+        anaE = null;
+        envEx.execute(() -> {
+            final byte[] e = Sync.envelope(this, t);
+            h.post(() -> {
+                if (lyrFor != t.id || e == null) return;
+                envData = e;
+                envFor = t.id;
+                applyEnv();
+            });
+        });
+    }
+
+    /** Coloca las palabras de cada línea siguiendo el audio; las líneas con tiempos reales de lrc.red no se tocan. */
+    void applyEnv() {
+        if (lyr == null || lyr.times == null || envData == null || envFor != lyrFor || lines.length == 0 || fullFor != lyr) return;
+        int n = Math.min(lines.length, lyr.times.length);
+        long[][] as = new long[n][], ae = new long[n][];
+        for (int i = 0; i < n; i++) {
+            LyrLine v = lines[i];
+            if (v == null || v.nw == 0) continue;
+            if (lyr.ws != null && i < lyr.ws.length && lyr.ws[i] != null) continue;
+            long t0 = lyr.times[i] - lyrOff;
+            long tN = (i + 1 < lyr.times.length ? lyr.times[i + 1] : lyr.times[i] + 6000) - lyrOff;
+            float dur = Math.max(600f, Math.min((tN - t0) * 0.85f, 7000f));
+            long[][] r = Sync.align(envData, v.a, v.b, t0, tN, (long) (dur * 1.5f));
+            if (r == null) continue;
+            as[i] = r[0];
+            ae[i] = r[1];
+        }
+        anaOff = lyrOff;
+        anaS = as;
+        anaE = ae;
+    }
     float[] fromA, fromS, fromB, toA, toS, toB;
     ValueAnimator lyrTrans;
 
@@ -2682,6 +2726,8 @@ public class MainActivity extends Activity implements ServiceConnection {
     }
 
     void buildLines() {
+        anaS = null;
+        anaE = null;
         lyrLines.removeAllViews();
         int n = lyr.lines.length;
         lines = new LyrLine[n];
@@ -2710,6 +2756,12 @@ public class MainActivity extends Activity implements ServiceConnection {
                 rg.add(new int[]{m.start(), m.end()});
                 total += m.end() - m.start();
             }
+            float[] pz = new float[rg.size()];           // pausa al cantar tras una coma o un punto (cuenta como unas letras de más)
+            for (int k = 0; k < rg.size() - 1; k++) {
+                char lc = text.charAt(rg.get(k)[1] - 1);
+                pz[k] = ",;:".indexOf(lc) >= 0 ? 2.5f : (".!?…".indexOf(lc) >= 0 ? 4f : 0f);
+                total += pz[k];
+            }
             int nch = 0;
             for (int[] r : rg) nch += r[1] - r[0];
             LineSpan[] sp = new LineSpan[nch];
@@ -2730,6 +2782,7 @@ public class MainActivity extends Activity implements ServiceConnection {
                 fa[k] = cum / total;
                 cum += wl;
                 fb[k] = cum / total;
+                cum += pz[k];
             }
             v.sp = sp;
             v.wd = cwd;
@@ -2754,6 +2807,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             lyrLines.addView(cr, lyrLines.getChildCount() - 1, new LinearLayout.LayoutParams(WRAP, WRAP));
         }
         fullFor = lyr;
+        applyEnv();                                  // si el audio ya estaba analizado, se colocan las palabras ahora
     }
 
     int scrollFor(int idx) {
@@ -2825,7 +2879,16 @@ public class MainActivity extends Activity implements ServiceConnection {
         LyrLine rv = lines[i];
         long now = svc.pos() + lyrOff;
         float[] fw = new float[rv.nw];
-        if (realOk(i, now) && lyr.ws[i].length == rv.nw) {   // tiempos reales de lrc.red
+        boolean ana = !(realOk(i, now) && lyr.ws[i].length == rv.nw) && anaS != null && i < anaS.length && anaS[i] != null && anaS[i].length == rv.nw;
+        if (ana) {                                            // tiempos sacados del propio audio (golpes de voz)
+            long sh = lyrOff - anaOff;
+            for (int k = 0; k < rv.nw; k++) {
+                float d = Math.max(90L, anaE[i][k] - anaS[i][k]);
+                float f = (now - sh - (anaS[i][k] - 0.3f * d)) / (d * 1.3f);   // cada palabra empieza a encenderse un poco antes: degradado suave
+                f = Math.max(0f, Math.min(1f, f));
+                fw[k] = f * f * (3f - 2f * f);
+            }
+        } else if (realOk(i, now) && lyr.ws[i].length == rv.nw) {   // tiempos reales de lrc.red
             for (int k = 0; k < rv.nw; k++) {
                 fw[k] = Math.max(0f, Math.min(1f, (now - lyr.ws[i][k]) / (float) Math.max(90L, lyr.we[i][k] - lyr.ws[i][k])));
             }
@@ -3677,6 +3740,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             h.post(() -> {
                 if (lyrFor != t.id) return;
                 lyr = fd;
+                if (fd != null && fd.times != null) startEnv(t);
                 lyrRaw = ft;
                 if (fd == null) {
                     if (lyricsOpen()) closeLyrics();
