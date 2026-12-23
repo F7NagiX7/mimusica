@@ -2654,7 +2654,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             float x0 = lo.getPrimaryHorizontal(o);
             float x1 = o + 1 <= lo.getLineEnd(ln) ? lo.getPrimaryHorizontal(o + 1) : lo.getLineRight(ln);
             float x = x0 + fr * (x1 - x0);
-            float feather = getTextSize() * 0.8f;
+            float feather = getTextSize() * 0.4f;
             float edge = x + feather * (lit / n);                    // al empezar no hay nada encendido y al terminar todo lo está
             float w = getWidth(), hgt = getHeight();
             int save = cv.saveLayer(0, 0, w, hgt, null);
@@ -2900,7 +2900,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         }
         float lit = 0f;                                  // letras cantadas = cada palabra aporta su largo por lo que lleva de ella
         for (int c = 0; c < rv.wd.length; c++) lit += fw[rv.wd[c]];
-        rv.lit = lit;
+        rv.lit = lit <= 0f ? 0f : Math.min(rv.wd.length, lit + 0.5f);   // un poco adelantado: el borde suave hace que la luz se sienta tarde
         rv.invalidate();
     }
 
