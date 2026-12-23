@@ -1354,7 +1354,7 @@ public class MainActivity extends Activity implements ServiceConnection {
     void buildPlayer() {
         player = land() ? new ScrollView(this) {      // horizontal: una sola pantalla, sin deslizar
             @Override public boolean onInterceptTouchEvent(MotionEvent e) { return false; }
-            @Override public boolean onTouchEvent(MotionEvent e) { return false; }
+            @Override public boolean onTouchEvent(MotionEvent e) { return true; }   // no deja pasar los toques a la lista de atrás (antes cambiaba de canción)
         } : new ScrollView(this);
         playerBg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFF000000, 0xFF000000, 0xFF000000});
         player.setBackground(playerBg);
