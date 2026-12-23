@@ -2608,68 +2608,9 @@ public class MainActivity extends Activity implements ServiceConnection {
         int[] wd = new int[0], wi = new int[0], wn = new int[0];   // por letra: palabra, posición en la palabra, largo de la palabra
         int nw;
         float blur = 0f;
-        int[] off = new int[0];     // posición en el texto de cada letra
-        float lit = -1f;            // letras ya cantadas (con decimales); -1 = se usan los colores de cada letra
-        final android.graphics.Paint mask = new android.graphics.Paint();
 
         LyrLine(Context c) {
             super(c);
-        }
-
-        /** Toda la línea de un solo color (apagada o completa). */
-        void solid(int color) {
-            lit = -1f;
-            for (LineSpan s : sp) s.color = color;
-            invalidate();
-        }
-
-        /**
-         * Como BitChord: una copia apagada del texto y encima la copia encendida, recortada hasta donde va el canto.
-         * El borde del recorte se desvanece en vez de cortar, así se ve una ola que recorre las letras y no un interruptor por palabra.
-         */
-        @Override
-        protected void onDraw(android.graphics.Canvas cv) {
-            android.text.Layout lo = getLayout();
-            if (lit < 0f || lo == null || sp.length == 0 || off.length != sp.length) {
-                super.onDraw(cv);
-                return;
-            }
-            for (LineSpan s : sp) s.color = LYR_DIM;
-            super.onDraw(cv);
-            if (lit <= 0f) return;
-            for (LineSpan s : sp) s.color = LYR_ON;
-            int n = sp.length;
-            float ox = getCompoundPaddingLeft(), oy = getExtendedPaddingTop();
-            if (lit >= n) {
-                cv.save();
-                cv.translate(ox, oy);
-                lo.draw(cv);
-                cv.restore();
-                return;
-            }
-            int li = Math.min(n - 1, (int) lit);
-            float fr = lit - li;
-            int o = off[li];
-            int ln = lo.getLineForOffset(o);
-            float x0 = lo.getPrimaryHorizontal(o);
-            float x1 = o + 1 <= lo.getLineEnd(ln) ? lo.getPrimaryHorizontal(o + 1) : lo.getLineRight(ln);
-            float x = x0 + fr * (x1 - x0);
-            float feather = getTextSize() * 0.8f;
-            float edge = x + feather * (lit / n);                    // al empezar no hay nada encendido y al terminar todo lo está
-            float w = getWidth(), hgt = getHeight();
-            int save = cv.saveLayer(0, 0, w, hgt, null);
-            cv.save();
-            cv.translate(ox, oy);
-            lo.draw(cv);
-            cv.restore();
-            mask.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT));
-            mask.setShader(new android.graphics.LinearGradient(ox + edge - feather, 0, ox + edge, 0, 0x00000000, 0xFF000000, android.graphics.Shader.TileMode.CLAMP));
-            cv.drawRect(ox + edge - feather, oy + lo.getLineTop(ln), w, oy + lo.getLineBottom(ln), mask);
-            mask.setShader(null);
-            mask.setColor(0xFF000000);
-            if (ln + 1 < lo.getLineCount()) cv.drawRect(0, oy + lo.getLineTop(ln + 1), w, hgt, mask);
-            mask.setXfermode(null);
-            cv.restoreToCount(save);
         }
     }
 
@@ -2772,7 +2713,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             int nch = 0;
             for (int[] r : rg) nch += r[1] - r[0];
             LineSpan[] sp = new LineSpan[nch];
-            int[] cwd = new int[nch], cwi = new int[nch], cwn = new int[nch], cof = new int[nch];
+            int[] cwd = new int[nch], cwi = new int[nch], cwn = new int[nch];
             float[] fa = new float[rg.size()], fb = new float[rg.size()];
             float cum = 0;
             int ci = 0;
@@ -2781,7 +2722,6 @@ public class MainActivity extends Activity implements ServiceConnection {
                 for (int j = 0; j < wl; j++) {
                     sp[ci] = new LineSpan(LYR_ON);
                     sb.setSpan(sp[ci], rg.get(k)[0] + j, rg.get(k)[0] + j + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    cof[ci] = rg.get(k)[0] + j;
                     cwd[ci] = k;
                     cwi[ci] = j;
                     cwn[ci] = wl;
@@ -2792,7 +2732,6 @@ public class MainActivity extends Activity implements ServiceConnection {
                 fb[k] = cum / total;
             }
             v.sp = sp;
-            v.off = cof;
             v.wd = cwd;
             v.wi = cwi;
             v.wn = cwn;
@@ -2836,7 +2775,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             lineTargets(idx, al, sc, bl);
             for (int i = 0; i < n; i++) applyLine(i, al[i], sc[i], bl[i]);
             if (sync && idx >= 0 && idx < n) {
-                lines[idx].solid(LYR_DIM);
+                for (LineSpan s : lines[idx].sp) s.color = LYR_DIM;
                 lyrLines.post(() -> lyrScroll.scrollTo(0, scrollFor(idx)));
             } else {
                 lyrScroll.scrollTo(0, 0);
@@ -2847,8 +2786,8 @@ public class MainActivity extends Activity implements ServiceConnection {
         final int n = lines.length, old = fullIdx;
         fullIdx = idx;
         if (lyrTrans != null) lyrTrans.cancel();
-        if (old >= 0 && old < n) lines[old].solid(LYR_ON);   // la que acaba queda completa
-        if (idx >= 0 && idx < n) lines[idx].solid(LYR_DIM);  // la nueva empieza apagada
+        if (old >= 0 && old < n) for (LineSpan s : lines[old].sp) s.color = LYR_ON;   // la que acaba queda completa
+        if (idx >= 0 && idx < n) for (LineSpan s : lines[idx].sp) s.color = LYR_DIM;  // la nueva empieza apagada
         fromA = new float[n]; fromS = new float[n]; fromB = new float[n];
         toA = new float[n]; toS = new float[n]; toB = new float[n];
         for (int i = 0; i < n; i++) {
@@ -2879,7 +2818,8 @@ public class MainActivity extends Activity implements ServiceConnection {
         int i = fullIdx;
         if (i < 0 || i >= lines.length) return;
         if (!(Store.flag(this, "karaoke", true) || Store.flag(this, "letters", false))) {
-            lines[i].solid(LYR_ON);
+            for (LineSpan sp : lines[i].sp) sp.color = LYR_ON;
+            lines[i].invalidate();
             return;
         }
         LyrLine rv = lines[i];
@@ -2898,9 +2838,7 @@ public class MainActivity extends Activity implements ServiceConnection {
                 fw[k] = Math.max(0f, Math.min(1f, (p - rv.a[k]) / Math.max(0.0001f, rv.b[k] - rv.a[k])));
             }
         }
-        float lit = 0f;                                  // letras cantadas = cada palabra aporta su largo por lo que lleva de ella
-        for (int c = 0; c < rv.wd.length; c++) lit += fw[rv.wd[c]];
-        rv.lit = lit;
+        paintChars(rv.sp, rv.wd, rv.wi, rv.wn, fw, Store.flag(this, "letters", false));
         rv.invalidate();
     }
 
