@@ -330,6 +330,21 @@ final class Lyrics {
 
     /* ---------------- Interpretar el texto (con o sin tiempos .lrc) ---------------- */
 
+    /** Mueve todas las marcas de tiempo [mm:ss.xx] de la letra (ms positivo = más tarde). Sin marcas devuelve igual. */
+    static String shift(String text, long ms) {
+        java.util.regex.Matcher m = STAMP.matcher(text);
+        StringBuffer sb = new StringBuffer();
+        while (m.find()) {
+            String f = m.group(3);
+            long t = Long.parseLong(m.group(1)) * 60000L + Long.parseLong(m.group(2)) * 1000L
+                    + (f == null ? 0 : Long.parseLong((f + "00").substring(0, 3)));
+            t = Math.max(0, t + ms);
+            m.appendReplacement(sb, String.format(java.util.Locale.US, "[%02d:%02d.%02d]", t / 60000, (t / 1000) % 60, (t % 1000) / 10));
+        }
+        m.appendTail(sb);
+        return sb.toString();
+    }
+
     private static final Pattern LINE =
             Pattern.compile("^\\s*((?:\\[\\d{1,3}:\\d{2}(?:[.:]\\d{1,3})?\\])+)(.*)$");
     private static final Pattern STAMP = Pattern.compile("\\[(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?\\]");

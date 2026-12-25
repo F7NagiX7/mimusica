@@ -471,6 +471,7 @@ public class MainActivity extends Activity implements ServiceConnection {
 
     /** Pinta la barra de navegación del teléfono con el color de abajo del fondo (vertical, con el reproductor abierto). */
     void navTint(Bitmap pv) {
+        if (true) return;   // pedido de Caleb: la barra de navegación ya no se pinta de colores
         if (meshBd == null || land() || !playerOpen()) return;
         int c = C_BG;
         if (pv != null && !pv.isRecycled()) {
@@ -1807,7 +1808,25 @@ public class MainActivity extends Activity implements ServiceConnection {
         if (lyr == null || lyrFor < 0) return;
         lyrOff = delta == Integer.MIN_VALUE ? 0 : Math.max(-30000, Math.min(30000, lyrOff + delta));
         Store.setLyrOffset(this, lyrFor, lyrOff);
+        h.removeCallbacks(bakeOffset);
+        if (lyrOff != 0) h.postDelayed(bakeOffset, 4000);
     }
+
+    /** Pasados unos segundos sin tocar "Sincro", el ajuste se mete en las marcas de tiempo y se guarda en el archivo (si no, se perdía al reinstalar). */
+    final Runnable bakeOffset = new Runnable() {
+        @Override public void run() {
+            final long id = lyrFor;
+            final Track t = byId.get(id);
+            if (t == null || lyr == null || lyr.times == null || lyrRaw == null || lyrOff == 0) return;
+            if (Store.words(MainActivity.this, id) != null) return;   // con palabra por palabra el ajuste queda solo en la app
+            final String shifted = Lyrics.shift(lyrRaw, -lyrOff);
+            Store.saveLyr(MainActivity.this, id, shifted);
+            Store.setLyrOffset(MainActivity.this, id, 0);
+            lyrOff = 0;
+            reloadLyrics();
+            saveToFile(t, shifted);
+        }
+    };
 
     String offsetText() {
         return lyrOff == 0 ? "Sincro 0 s"
