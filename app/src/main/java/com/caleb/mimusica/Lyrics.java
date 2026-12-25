@@ -345,6 +345,51 @@ final class Lyrics {
         return sb.toString();
     }
 
+    private static final String WTAG = "[mmw:";
+
+    /** Mete los tiempos palabra por palabra como UNA línea extra al final (otros reproductores la ignoran como etiqueta). */
+    static String embedWords(String text, String words) {
+        if (words == null || words.isEmpty()) return text;
+        return stripWords(text) + "\n" + WTAG + words.replace("\n", "|") + "]";
+    }
+
+    /** Devuelve los tiempos por palabra guardados dentro del texto (o null). */
+    static String extractWords(String text) {
+        if (text == null) return null;
+        int i = text.lastIndexOf("\n" + WTAG);
+        if (i < 0 || !text.trim().endsWith("]")) return null;
+        String w = text.substring(i + 1 + WTAG.length()).trim();
+        if (w.endsWith("]")) w = w.substring(0, w.length() - 1);
+        return w.replace("|", "\n");
+    }
+
+    static String stripWords(String text) {
+        if (text == null) return null;
+        int i = text.lastIndexOf("\n" + WTAG);
+        return i < 0 ? text : text.substring(0, i);
+    }
+
+    /** Mueve los tiempos por palabra ("ini,fin;ini,fin" por línea). */
+    static String shiftWords(String w, long ms) {
+        StringBuilder sb = new StringBuilder();
+        String[] ls = w.split("\n", -1);
+        for (int i = 0; i < ls.length; i++) {
+            if (i > 0) sb.append('\n');
+            if (ls[i].isEmpty()) continue;
+            String[] ps = ls[i].split(";");
+            for (int k = 0; k < ps.length; k++) {
+                if (k > 0) sb.append(';');
+                String[] q = ps[k].split(",");
+                try {
+                    sb.append(Math.max(0, Long.parseLong(q[0]) + ms)).append(',').append(Math.max(0, Long.parseLong(q[1]) + ms));
+                } catch (Exception e) {
+                    sb.append(ps[k]);
+                }
+            }
+        }
+        return sb.toString();
+    }
+
     private static final Pattern LINE =
             Pattern.compile("^\\s*((?:\\[\\d{1,3}:\\d{2}(?:[.:]\\d{1,3})?\\])+)(.*)$");
     private static final Pattern STAMP = Pattern.compile("\\[(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?\\]");

@@ -483,6 +483,7 @@ public class MainActivity extends Activity implements ServiceConnection {
     }
 
     void setNavColor(int to) {
+        if (true) { getWindow().setNavigationBarColor(0x00000000); return; }
         final int from = navNow == -1 ? C_BG : navNow;
         navNow = to;
         if (from == to) { getWindow().setNavigationBarColor(to); return; }
@@ -1017,7 +1018,8 @@ public class MainActivity extends Activity implements ServiceConnection {
         lyrFade = new Fade(tint, C_BG, 1f);
         getWindow().setBackgroundDrawable(winFade);
         getWindow().setStatusBarColor(0x00000000);
-        getWindow().setNavigationBarColor(C_BG);
+        getWindow().setNavigationBarColor(0x00000000);   // fondo invisible: se ven solo los tres botones
+        if (Build.VERSION.SDK_INT >= 29) getWindow().setNavigationBarContrastEnforced(false);
 
         root = new FrameLayout(this);
         root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
@@ -1818,13 +1820,16 @@ public class MainActivity extends Activity implements ServiceConnection {
             final long id = lyrFor;
             final Track t = byId.get(id);
             if (t == null || lyr == null || lyr.times == null || lyrRaw == null || lyrOff == 0) return;
-            if (Store.words(MainActivity.this, id) != null) return;   // con palabra por palabra el ajuste queda solo en la app
+            final String w = Store.words(MainActivity.this, id);
+            final String isrc = w == null ? null : Store.isrc(MainActivity.this, id);
             final String shifted = Lyrics.shift(lyrRaw, -lyrOff);
+            final String sw = w == null ? null : Lyrics.shiftWords(w, -lyrOff);
             Store.saveLyr(MainActivity.this, id, shifted);
+            if (sw != null) Store.saveWords(MainActivity.this, id, sw, isrc);
             Store.setLyrOffset(MainActivity.this, id, 0);
             lyrOff = 0;
             reloadLyrics();
-            saveToFile(t, shifted);
+            saveToFile(t, Lyrics.embedWords(shifted, sw));
         }
     };
 
@@ -1904,7 +1909,7 @@ public class MainActivity extends Activity implements ServiceConnection {
                 Store.setLyrOffset(this, t.id, 0);
                 Track c = svc == null ? null : svc.current();
                 if (c != null && c.id == t.id) reloadLyrics();
-                saveToFile(t, ft);
+                saveToFile(t, Lyrics.embedWords(ft, Online.lastWords));
                 boolean sy = Lyrics.parse(ft).times != null;
                 boolean ww = Online.lastWords != null;
                 String why = ww ? "" : "\nlrc.red: " + (LrcRed.note.isEmpty() ? "sin datos" : LrcRed.note);
@@ -3684,13 +3689,17 @@ public class MainActivity extends Activity implements ServiceConnection {
         lyrEx.execute(() -> {
             Lyrics.Doc d = null;
             String txt = Store.lyrText(this, t.id); // si la corregiste tú, manda la tuya
+            String fileWords = null;
             if (txt == null) {
                 try (java.io.InputStream in = getContentResolver().openInputStream(t.uri())) {
                     if (in != null) txt = Lyrics.read(in);
                 } catch (Exception ignored) { }
+                fileWords = Lyrics.extractWords(txt);   // tiempos palabra por palabra guardados dentro del archivo
+                txt = Lyrics.stripWords(txt);
             }
             if (txt != null) d = Lyrics.parse(txt);
-            if (d != null) d.attachWords(Store.words(this, t.id));
+            String wd = Store.words(this, t.id);
+            if (d != null) d.attachWords(wd != null ? wd : fileWords);
             final Lyrics.Doc fd = d;
             final String ft = txt;
             h.post(() -> {
