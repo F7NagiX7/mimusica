@@ -218,7 +218,11 @@ public class PlayerService extends Service
     private BroadcastReceiver volRx;
 
     /** Audífonos o bocina Bluetooth desconectados: muchos teléfonos no avisan con ACTION_AUDIO_BECOMING_NOISY, esto sí. */
-    private final AudioDeviceCallback devCb = new AudioDeviceCallback() {
+    private Object devCb;   // AudioDeviceCallback (solo existe desde Android 6)
+
+    @android.annotation.TargetApi(23)
+    private AudioDeviceCallback makeDevCb() {
+        return new AudioDeviceCallback() {
         @Override
         public void onAudioDevicesRemoved(AudioDeviceInfo[] removed) {
             for (AudioDeviceInfo d : removed) {
@@ -232,7 +236,8 @@ public class PlayerService extends Service
                 }
             }
         }
-    };
+        };
+    }
 
     private final BroadcastReceiver noisy = new BroadcastReceiver() {
         @Override
@@ -270,7 +275,10 @@ public class PlayerService extends Service
         session.setActive(true);
         registerReceiver(noisy, new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY));
         registerReceiver(noisy, new IntentFilter(Intent.ACTION_HEADSET_PLUG));
-        am.registerAudioDeviceCallback(devCb, h);
+        if (Build.VERSION.SDK_INT >= 23) {
+            devCb = makeDevCb();
+            am.registerAudioDeviceCallback((AudioDeviceCallback) devCb, h);
+        }
         watchVolume();
     }
 
@@ -308,7 +316,9 @@ public class PlayerService extends Service
         normEx.shutdownNow();
         savePos();
         h.removeCallbacks(saver);
-        try { am.unregisterAudioDeviceCallback(devCb); } catch (Exception ignored) { }
+        if (Build.VERSION.SDK_INT >= 23 && devCb != null) {
+            try { am.unregisterAudioDeviceCallback((AudioDeviceCallback) devCb); } catch (Throwable ignored) { }
+        }
         try { unregisterReceiver(noisy); } catch (Exception ignored) { }
         if (volRx != null) {
             try { unregisterReceiver(volRx); } catch (Exception ignored) { }

@@ -777,16 +777,18 @@ public class MainActivity extends Activity implements ServiceConnection {
                 new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{bgD, clip});
         ld.setId(0, android.R.id.background);
         ld.setId(1, android.R.id.progress);
-        for (int i = 0; i < 2; i++) {
-            ld.setLayerHeight(i, h);
-            ld.setLayerGravity(i, Gravity.CENTER_VERTICAL | Gravity.FILL_HORIZONTAL);
+        if (Build.VERSION.SDK_INT >= 23) {   // en Android 5.1 las capas se ajustan solas a la altura de la barra
+            for (int i = 0; i < 2; i++) {
+                ld.setLayerHeight(i, h);
+                ld.setLayerGravity(i, Gravity.CENTER_VERTICAL | Gravity.FILL_HORIZONTAL);
+            }
         }
         return ld;
     }
 
     /** La barra se engorda bajo el dedo y vuelve con un rebote suave, como la de BitChord (sin círculo). */
     void growBar(final SeekBar sb, int fromDp, int toDp) {
-        if (sb == null || !(sb.getProgressDrawable() instanceof android.graphics.drawable.LayerDrawable)) return;
+        if (Build.VERSION.SDK_INT < 23 || sb == null || !(sb.getProgressDrawable() instanceof android.graphics.drawable.LayerDrawable)) return;
         final android.graphics.drawable.LayerDrawable ld = (android.graphics.drawable.LayerDrawable) sb.getProgressDrawable();
         android.animation.ValueAnimator va = android.animation.ValueAnimator.ofInt(dp(fromDp), dp(toDp));
         va.setDuration(260);
@@ -3987,10 +3989,15 @@ public class MainActivity extends Activity implements ServiceConnection {
         panel.animate().translationY(0).alpha(1f).setDuration(220).setInterpolator(new DecelerateInterpolator()).start();
     }
 
-    final android.media.AudioDeviceCallback outCb = new android.media.AudioDeviceCallback() {
-        @Override public void onAudioDevicesAdded(android.media.AudioDeviceInfo[] a) { updateOut(); }
-        @Override public void onAudioDevicesRemoved(android.media.AudioDeviceInfo[] a) { updateOut(); }
-    };
+    Object outCb;   // AudioDeviceCallback (solo existe desde Android 6)
+
+    @android.annotation.TargetApi(23)
+    android.media.AudioDeviceCallback makeOutCb() {
+        return new android.media.AudioDeviceCallback() {
+            @Override public void onAudioDevicesAdded(android.media.AudioDeviceInfo[] a) { updateOut(); }
+            @Override public void onAudioDevicesRemoved(android.media.AudioDeviceInfo[] a) { updateOut(); }
+        };
+    }
     TextView landX;
 
     /** Al girar el teléfono la pantalla se reconstruye: se recuerda si el reproductor estaba abierto. */
@@ -4670,9 +4677,12 @@ public class MainActivity extends Activity implements ServiceConnection {
     @Override
     protected void onResume() {
         super.onResume();
-        try {
-            ((android.media.AudioManager) getSystemService(AUDIO_SERVICE)).registerAudioDeviceCallback(outCb, h);
-        } catch (Throwable ignored) { }
+        if (Build.VERSION.SDK_INT >= 23) {
+            try {
+                if (outCb == null) outCb = makeOutCb();
+                ((android.media.AudioManager) getSystemService(AUDIO_SERVICE)).registerAudioDeviceCallback((android.media.AudioDeviceCallback) outCb, h);
+            } catch (Throwable ignored) { }
+        }
         updateOut();
         refresh();
         if (page == 0 && tab == 0 && !all.isEmpty()) rebuildHome();
@@ -4683,9 +4693,11 @@ public class MainActivity extends Activity implements ServiceConnection {
     protected void onPause() {
         if (svc != null) svc.savePos();
         h.removeCallbacks(ticker);
-        try {
-            ((android.media.AudioManager) getSystemService(AUDIO_SERVICE)).unregisterAudioDeviceCallback(outCb);
-        } catch (Throwable ignored) { }
+        if (Build.VERSION.SDK_INT >= 23 && outCb != null) {
+            try {
+                ((android.media.AudioManager) getSystemService(AUDIO_SERVICE)).unregisterAudioDeviceCallback((android.media.AudioDeviceCallback) outCb);
+            } catch (Throwable ignored) { }
+        }
         super.onPause();
     }
 

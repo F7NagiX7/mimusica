@@ -152,7 +152,7 @@ class BackdropHandle internal constructor(val view: View, private val state: Bac
             return
         }
         val src: Bitmap = try {
-            if (art.config == null || art.config == Bitmap.Config.HARDWARE) art.copy(Bitmap.Config.ARGB_8888, false) ?: return
+            if (art.config == null || (android.os.Build.VERSION.SDK_INT >= 26 && art.config == Bitmap.Config.HARDWARE)) art.copy(Bitmap.Config.ARGB_8888, false) ?: return
             else art
         } catch (_: Throwable) { return }
         // Caché por canción (como el meshCache por URL de BitChord): volver a una canción ya vista es instantáneo.
