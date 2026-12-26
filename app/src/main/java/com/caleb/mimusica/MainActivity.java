@@ -1997,8 +1997,8 @@ public class MainActivity extends Activity implements ServiceConnection {
                             } catch (Exception ignored) { }
                         }
                         if (Build.VERSION.SDK_INT <= 28
-                                && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-                            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, 3);
+                                && !hasPerm(Manifest.permission.WRITE_EXTERNAL_STORAGE)) {
+                            askPerms(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, 3);
                             break;
                         }
                         pendT = null;
@@ -2378,8 +2378,8 @@ public class MainActivity extends Activity implements ServiceConnection {
                 }
             } catch (Exception ignored) { }
             if (Build.VERSION.SDK_INT <= 28
-                    && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, 4);
+                    && !hasPerm(Manifest.permission.WRITE_EXTERNAL_STORAGE)) {
+                askPerms(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, 4);
                 return;
             }
             delT = null;
@@ -4412,6 +4412,21 @@ public class MainActivity extends Activity implements ServiceConnection {
 
     /* ====================== Permisos y biblioteca ====================== */
 
+    /** Android 5.x (API 22) no tiene permisos en ejecución: ahí se conceden al instalar. */
+    boolean hasPerm(String p) {
+        if (Build.VERSION.SDK_INT >= 23) return checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED;
+        return checkPermission(p, android.os.Process.myPid(), android.os.Process.myUid()) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    void askPerms(String[] p, int code) {
+        if (Build.VERSION.SDK_INT >= 23) { requestPermissions(p, code); return; }
+        final int[] r = new int[p.length];
+        for (int i = 0; i < p.length; i++) r[i] = hasPerm(p[i]) ? PackageManager.PERMISSION_GRANTED : PackageManager.PERMISSION_DENIED;
+        final String[] pp = p;
+        final int c = code;
+        h.post(() -> onRequestPermissionsResult(c, pp, r));
+    }
+
     String audioPerm() {
         return Build.VERSION.SDK_INT >= 33
                 ? Manifest.permission.READ_MEDIA_AUDIO
@@ -4419,24 +4434,24 @@ public class MainActivity extends Activity implements ServiceConnection {
     }
 
     void ask() {
-        if (checkSelfPermission(audioPerm()) == PackageManager.PERMISSION_GRANTED) {
+        if (hasPerm(audioPerm())) {
             load();
             if (Build.VERSION.SDK_INT >= 33
-                    && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 2);
+                    && !hasPerm(Manifest.permission.POST_NOTIFICATIONS)) {
+                askPerms(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 2);
             }
             return;
         }
         if (Build.VERSION.SDK_INT >= 33) {
-            requestPermissions(new String[]{audioPerm(), Manifest.permission.POST_NOTIFICATIONS}, 1);
+            askPerms(new String[]{audioPerm(), Manifest.permission.POST_NOTIFICATIONS}, 1);
         } else {
-            requestPermissions(new String[]{audioPerm()}, 1);
+            askPerms(new String[]{audioPerm()}, 1);
         }
     }
 
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
-        super.onRequestPermissionsResult(code, perms, res);
+        if (Build.VERSION.SDK_INT >= 23) super.onRequestPermissionsResult(code, perms, res);
         if (code == 2) return;
         if (code == 3) {
             if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) doWrite();
@@ -4448,7 +4463,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             else delT = null;
             return;
         }
-        if (checkSelfPermission(audioPerm()) == PackageManager.PERMISSION_GRANTED) {
+        if (hasPerm(audioPerm())) {
             load();
         } else {
             emptyText = "Necesito permiso para leer tu música.";
