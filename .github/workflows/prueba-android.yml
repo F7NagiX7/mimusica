@@ -2,6 +2,10 @@ name: Prueba en Android (emulador)
 
 on:
   workflow_dispatch:
+    inputs:
+      api:
+        description: 'Nivel de API del emulador'
+        default: '34'
 
 jobs:
   prueba:
@@ -31,7 +35,7 @@ jobs:
       - name: Emulador Android 14 y pruebas
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ inputs.api || 34 }}
           target: google_apis
           arch: x86_64
           disable-animations: true
