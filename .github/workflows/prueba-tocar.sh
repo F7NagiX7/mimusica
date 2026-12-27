@@ -1,19 +1,36 @@
 #!/bin/bash
 PKG=com.caleb.mimusica
 : > tocar.log
-adb install -r app/build/outputs/apk/debug/app-debug.apk 2>&1 | tee -a tocar.log
+exec > >(tee -a tocar.log) 2>&1
+adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell mkdir -p /sdcard/Music
 adb push prueba.mp3 /sdcard/Music/prueba.mp3
-adb shell am broadcast -a android.intent.action.MEDIA_MOUNTED -d file:///sdcard 2>&1 | tail -1
 adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Music/prueba.mp3 | tail -1
-sleep 10
+sleep 15
 adb logcat -c
-adb shell am start -W -n $PKG/.MainActivity | tee -a tocar.log
-sleep 10
-adb exec-out screencap -p > inicio.png
-for y in 300 380 460 540 620 700; do adb shell input tap 300 $y; sleep 3; done
-adb exec-out screencap -p > despues.png
-echo "===== LOGCAT =====" | tee -a tocar.log
-adb logcat -d | grep -i -B2 -A25 "FATAL EXCEPTION\|NoSuchMethod\|NoClassDef\|VerifyError" | head -120 | tee -a tocar.log
-adb shell pidof $PKG | tee -a tocar.log
+adb shell am start -W -n $PKG/.MainActivity
+sleep 12
+dump() { adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb pull /sdcard/u.xml u.xml >/dev/null 2>&1; }
+dump
+echo "== textos en pantalla =="
+grep -o 'text="[^"]\+"' u.xml | head -40
+# toca el primer texto que sea Prueba
+python3 - <<'PY' > tap.txt
+import re
+s=open('u.xml',encoding='utf8').read()
+for m in re.finditer(r'text="([^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',s):
+    if 'rueba' in m.group(1):
+        x=(int(m.group(2))+int(m.group(4)))//2; y=(int(m.group(3))+int(m.group(5)))//2
+        print(x,y); break
+PY
+echo "== toque: $(cat tap.txt)"
+if [ -s tap.txt ]; then adb shell input tap $(cat tap.txt); else adb shell input tap 300 400; fi
+sleep 8
+dump
+echo "== textos después =="
+grep -o 'text="[^"]\+"' u.xml | head -30
+echo "== LOGCAT errores =="
+adb logcat -d | grep -i -B2 -A25 "FATAL EXCEPTION\|NoSuchMethod\|NoClassDef\|VerifyError\|AndroidRuntime" | head -150
+echo "== proceso =="
+adb shell ps | grep mimusica
 exit 0
