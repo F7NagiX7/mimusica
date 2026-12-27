@@ -346,40 +346,6 @@ public class PlayerService extends Service
         try { return mp != null && prepared ? mp.getCurrentPosition() : 0; } catch (Exception e) { return 0; }
     }
 
-    private int pxRaw = -1, pxOut = 0;
-    private long pxAt = 0;
-
-    /**
-     * Posición para animar la letra: la real del reproductor, entre actualización y actualización de MediaPlayer
-     * (que se mueve a saltos de decenas de ms) se avanza con el reloj, sin adelantarse más de 250 ms.
-     * Al pausar, buscar en la pista o cambiar de canción vuelve a la posición real.
-     */
-    int posExact() {
-        int raw = pos();
-        long now = android.os.SystemClock.uptimeMillis();
-        if (!isPlaying() || pxRaw < 0) {
-            pxRaw = raw;
-            pxAt = now;
-            pxOut = raw;
-            return raw;
-        }
-        if (raw != pxRaw) {
-            boolean jump = Math.abs(raw - pxOut) > 400;   // buscar en la pista
-            pxRaw = raw;
-            pxAt = now;
-            pxOut = jump ? raw : Math.max(raw, pxOut);
-            return pxOut;
-        }
-        int out = pxRaw + (int) Math.min(now - pxAt, 250);
-        pxOut = Math.max(pxOut, out);
-        return pxOut;
-    }
-
-    /** Olvida lo anterior (seek, canción nueva): la próxima lectura es la real. */
-    void resetPosExact() {
-        pxRaw = -1;
-    }
-
     int dur() {
         try { return mp != null && prepared ? mp.getDuration() : 0; } catch (Exception e) { return 0; }
     }
@@ -678,7 +644,6 @@ public class PlayerService extends Service
     }
 
     private void start(int i) {
-        resetPosExact();
         if (i < 0 || i >= queue.size()) return;
         idx = i;
         pausedByVol = false;
@@ -774,7 +739,6 @@ public class PlayerService extends Service
     }
 
     void seekTo(int ms) {
-        resetPosExact();
         if (mp != null && prepared) {
             try { mp.seekTo(ms); } catch (Exception ignored) { }
             savePos();
