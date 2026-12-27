@@ -100,11 +100,6 @@ final class Ttml {
                     if (t != null && !t.isEmpty()) {
                         if (spanDepth == 0) {
                             if (t.trim().isEmpty() || Character.isWhitespace(t.charAt(0))) cur.flush();
-                            String bare = t.trim();
-                            if (!bare.isEmpty()) {   // texto de la línea sin tiempo propio: solo tiene el tiempo de la línea
-                                cur.cur.text.append(bare);
-                                cur.flush();
-                            }
                         } else {
                             if (Character.isWhitespace(t.charAt(0))) cur.flush();
                             String tr = t.trim();
