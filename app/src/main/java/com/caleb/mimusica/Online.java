@@ -69,14 +69,31 @@ final class Online {
 
     /** Tiempos por palabra de la última búsqueda (solo si la letra vino de lrc.red); null si no hay. */
     static String lastWords, lastIsrc;
+    /** De dónde salió la última letra ("lrc.red", "Better Lyrics" u otra) y con qué detalle de tiempos (Ttml.LEVEL_*). */
+    static String lastSource = "";
+    static int lastLevel = Ttml.LEVEL_NONE;
 
     private static String best; // letra sin tiempos de reserva (mientras se busca una con tiempos)
 
     /** Devuelve la letra (con tiempos si alguien la tiene) o null. Lanza IOException si no hubo internet. */
-    static synchronized String find(String rawTitle, String rawArtist, long durMs) throws IOException {
+    static String find(String rawTitle, String rawArtist, long durMs) throws IOException {
+        return find(rawTitle, rawArtist, "", durMs);
+    }
+
+    /** Los tiempos de la letra no pueden pasarse de la duración de la canción (si pasan, es otra versión). */
+    private static boolean plausible(long lastMs, long durMs) {
+        return durMs <= 0 || lastMs <= 0 || lastMs <= durMs + 6000;
+    }
+
+    static synchronized String find(String rawTitle, String rawArtist, String album, long durMs) throws IOException {
         best = null;
         lastWords = null;
         lastIsrc = null;
+        lastSource = "";
+        lastLevel = Ttml.LEVEL_NONE;
+        LrcRed.Result lineCand = null;
+        BetterLyrics.Result lineCandB = null;
+        BetterLyrics.note = "";
         String title = cleanTitle(rawTitle);
         String artist = cleanArtist(rawArtist);
         int dash = title.indexOf(" - ");               // "Artista - Título" metido en el título
@@ -96,16 +113,45 @@ final class Online {
         IOException last = null;
         String r;
 
-        String[] steps = {"lrcred", "lrcget", "lrcsearch", "netease", "ovh"};
+        String[] steps = {"lrcred", "better", "lrcget", "lrcsearch", "netease", "ovh"};
         for (String step : steps) {
             try {
                 switch (step) {
                     case "lrcred": {
                         LrcRed.Result lr = LrcRed.find(title, artist, want);
-                        r = lr == null ? null : lr.lrc;
+                        r = null;
+                        if (lr != null && !plausible(lr.lastMs, durMs)) {
+                            LrcRed.note = "sus tiempos pasan de la duración de la canción";
+                            lr = null;
+                        }
                         if (lr != null) {
-                            lastWords = lr.words;
-                            lastIsrc = lr.isrc;
+                            if (lr.level >= Ttml.LEVEL_WORD) {   // palabra o sílaba: la mejor opción, se usa tal cual
+                                lastWords = lr.words;
+                                lastIsrc = lr.isrc;
+                                lastSource = "lrc.red";
+                                lastLevel = lr.level;
+                                return lr.lrc;
+                            }
+                            lineCand = lr;   // solo por línea: antes se mira si Better Lyrics tiene algo más fino
+                        }
+                        break;
+                    }
+                    case "better": {
+                        BetterLyrics.Result bl = BetterLyrics.find(title, artist, album == null ? "" : album, durMs);
+                        r = null;
+                        if (bl != null && !plausible(bl.lastMs, durMs)) {
+                            BetterLyrics.note = "sus tiempos pasan de la duración de la canción";
+                            bl = null;
+                        }
+                        if (bl != null) {
+                            if (bl.level >= Ttml.LEVEL_WORD) {
+                                lastWords = bl.words;
+                                lastIsrc = null;
+                                lastSource = "Better Lyrics";
+                                lastLevel = bl.level;
+                                return bl.lrc;
+                            }
+                            lineCandB = bl;
                         }
                         break;
                     }
@@ -133,9 +179,29 @@ final class Online {
                 last = e;
                 r = null;
                 if (step.equals("lrcred")) LrcRed.note = "error " + e.getMessage();
+                if (step.equals("better")) BetterLyrics.note = "error " + e.getMessage();
+            }
+            if (step.equals("better")) {   // ninguna de las dos tiene palabra por palabra: se queda la de línea (lrc.red primero)
+                if (lineCand != null) {
+                    lastWords = null;
+                    lastIsrc = lineCand.isrc;
+                    lastSource = "lrc.red";
+                    lastLevel = Ttml.LEVEL_LINE;
+                    return lineCand.lrc;
+                }
+                if (lineCandB != null) {
+                    lastWords = null;
+                    lastSource = "Better Lyrics";
+                    lastLevel = Ttml.LEVEL_LINE;
+                    return lineCandB.lrc;
+                }
             }
             if (r != null) {
-                if (synced(r)) return r;
+                if (synced(r)) {
+                    lastSource = "otro servicio";
+                    lastLevel = Ttml.LEVEL_LINE;
+                    return r;
+                }
                 if (best == null) best = r;
             }
         }

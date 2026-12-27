@@ -32,37 +32,82 @@ final class Lyrics {
             this.times = times;
         }
 
-        /** Pone los tiempos por palabra ("ini,fin;ini,fin" por línea). Se ignora lo que no cuadre con la letra actual. */
+        /** Sílabas de cada palabra: sy[línea][palabra] = {inicio, fin, letras, inicio, fin, letras, …} (null = esa palabra solo tiene tiempo de palabra). */
+        long[][][] sy;
+
+        /**
+         * Pone los tiempos reales por palabra: una línea de texto por cada línea de la letra, palabras separadas por ";".
+         * Cada palabra es "ini,fin" (ms) y, si el proveedor dio sílabas, sigue "~ini:fin:letras" por cada sílaba.
+         * Se ignora lo que no cuadre con la letra actual (otro número de palabras, tiempos al revés, letras que no suman).
+         */
         void attachWords(String s) {
             if (s == null || times == null) return;
             String[] ls = s.split("\n", -1);
             if (ls.length != lines.length) return;
             long[][] a = new long[ls.length][], b = new long[ls.length][];
+            long[][][] sys = new long[ls.length][][];
             boolean any = false;
             for (int i = 0; i < ls.length; i++) {
                 if (ls[i].isEmpty()) continue;
                 String[] ps = ls[i].split(";");
                 String t = lines[i].trim();
-                int cnt = t.isEmpty() ? 0 : t.split("\\s+").length;
-                if (ps.length != cnt) continue;
+                String[] tw = t.isEmpty() ? new String[0] : t.split("\\s+");
+                if (ps.length != tw.length) continue;
                 long[] x = new long[ps.length], y = new long[ps.length];
+                long[][] sl = new long[ps.length][];
+                boolean ok = true;
                 try {
-                    for (int k = 0; k < ps.length; k++) {
-                        String[] q = ps[k].split(",");
-                        x[k] = Long.parseLong(q[0]);
-                        y[k] = Long.parseLong(q[1]);
+                    for (int k = 0; k < ps.length && ok; k++) {
+                        String[] q = ps[k].split("~");
+                        String[] wt = q[0].split(",");
+                        x[k] = Long.parseLong(wt[0]);
+                        y[k] = Long.parseLong(wt[1]);
+                        if (y[k] < x[k]) { ok = false; break; }
+                        if (q.length > 1) {
+                            long[] f = new long[(q.length - 1) * 3];
+                            int sum = 0;
+                            boolean sok = true;
+                            for (int m = 1; m < q.length; m++) {
+                                String[] z = q[m].split(":");
+                                long zs = Long.parseLong(z[0]), ze = Long.parseLong(z[1]);
+                                int zn = Integer.parseInt(z[2]);
+                                if (ze < zs || zn <= 0) { sok = false; break; }
+                                f[(m - 1) * 3] = zs;
+                                f[(m - 1) * 3 + 1] = ze;
+                                f[(m - 1) * 3 + 2] = zn;
+                                sum += zn;
+                            }
+                            if (sok && sum == tw[k].length()) sl[k] = f;   // si las letras no suman, esa palabra queda solo con su tiempo de palabra
+                        }
                     }
                 } catch (Exception e) {
-                    continue;
+                    ok = false;
                 }
+                if (!ok) continue;
                 a[i] = x;
                 b[i] = y;
+                sys[i] = sl;
                 any = true;
             }
             if (any) {
                 ws = a;
                 we = b;
+                sy = sys;
             }
+        }
+
+        /** Detalle de los tiempos que tiene esta letra (Ttml.LEVEL_*). */
+        int level() {
+            if (times == null) return Ttml.LEVEL_NONE;
+            int lv = Ttml.LEVEL_LINE;
+            if (ws != null) {
+                for (int i = 0; i < ws.length; i++) {
+                    if (ws[i] == null) continue;
+                    lv = Math.max(lv, Ttml.LEVEL_WORD);
+                    if (sy != null && sy[i] != null) for (long[] f : sy[i]) if (f != null) return Ttml.LEVEL_SYLLABLE;
+                }
+            }
+            return lv;
         }
 
         /** Línea que suena en ese instante (-1 si aún no empieza o no hay tiempos). */
@@ -339,7 +384,7 @@ final class Lyrics {
             long t = Long.parseLong(m.group(1)) * 60000L + Long.parseLong(m.group(2)) * 1000L
                     + (f == null ? 0 : Long.parseLong((f + "00").substring(0, 3)));
             t = Math.max(0, t + ms);
-            m.appendReplacement(sb, String.format(java.util.Locale.US, "[%02d:%02d.%02d]", t / 60000, (t / 1000) % 60, (t % 1000) / 10));
+            m.appendReplacement(sb, String.format(java.util.Locale.US, "[%02d:%02d.%03d]", t / 60000, (t / 1000) % 60, t % 1000));
         }
         m.appendTail(sb);
         return sb.toString();
@@ -369,7 +414,7 @@ final class Lyrics {
         return i < 0 ? text : text.substring(0, i);
     }
 
-    /** Mueve los tiempos por palabra ("ini,fin;ini,fin" por línea). */
+    /** Mueve todos los tiempos por palabra y por sílaba ("ini,fin~ini:fin:letras…"). */
     static String shiftWords(String w, long ms) {
         StringBuilder sb = new StringBuilder();
         String[] ls = w.split("\n", -1);
@@ -379,9 +424,14 @@ final class Lyrics {
             String[] ps = ls[i].split(";");
             for (int k = 0; k < ps.length; k++) {
                 if (k > 0) sb.append(';');
-                String[] q = ps[k].split(",");
                 try {
-                    sb.append(Math.max(0, Long.parseLong(q[0]) + ms)).append(',').append(Math.max(0, Long.parseLong(q[1]) + ms));
+                    String[] q = ps[k].split("~");
+                    String[] wt = q[0].split(",");
+                    sb.append(Math.max(0, Long.parseLong(wt[0]) + ms)).append(',').append(Math.max(0, Long.parseLong(wt[1]) + ms));
+                    for (int m = 1; m < q.length; m++) {
+                        String[] z = q[m].split(":");
+                        sb.append('~').append(Math.max(0, Long.parseLong(z[0]) + ms)).append(':').append(Math.max(0, Long.parseLong(z[1]) + ms)).append(':').append(z[2]);
+                    }
                 } catch (Exception e) {
                     sb.append(ps[k]);
                 }

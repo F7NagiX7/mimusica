@@ -128,13 +128,55 @@ public class MainActivity extends Activity implements ServiceConnection {
         return a.length > 0 && now >= a[0] - 2500 && now <= b[b.length - 1] + 8000;
     }
 
-    /** Pinta letra por letra: fw[k] (0..1) es cuánto de la palabra k ya sonó; cada letra se enciende en su turno. */
-    static void paintChars(LineSpan[] sp, int[] wd, int[] wi, int[] wn, float[] fw, boolean letters) {
+    /**
+     * Progreso (0..1) de cada letra de la línea i en el instante now, calculado SOLO con tiempos reales del proveedor.
+     * Palabra por palabra: toda la palabra avanza entre su inicio y su fin. Letra por letra: si hay sílabas, cada letra avanza
+     * dentro del intervalo de su sílaba; si solo hay tiempo de palabra, se interpola dentro del intervalo de la palabra.
+     * Devuelve null si esa línea no tiene tiempos reales (entonces no se inventa nada: la línea se ve completa).
+     */
+    float[] realFill(int i, long now, int[] wd, int[] wi, int[] wn, int nw, boolean letters) {
+        if (!realOk(i, now) || lyr.ws[i].length != nw) return null;
+        long[] a = lyr.ws[i], b = lyr.we[i];
+        long[][] sl = lyr.sy == null ? null : lyr.sy[i];
+        float[] cp = new float[wd.length];
+        for (int c = 0; c < cp.length; c++) {
+            int k = wd[c];
+            float f;
+            if (letters && sl != null && sl[k] != null) {
+                long[] y = sl[k];
+                int before = 0;
+                f = 0f;
+                for (int m = 0; m + 2 < y.length; m += 3) {
+                    int n = (int) y[m + 2];
+                    if (wi[c] < before + n) {
+                        float q = frac(now, y[m], y[m + 1]);
+                        f = q * n - (wi[c] - before);
+                        break;
+                    }
+                    before += n;
+                }
+            } else if (letters) {
+                f = frac(now, a[k], b[k]) * wn[c] - wi[c];
+            } else {
+                f = frac(now, a[k], b[k]);
+            }
+            cp[c] = Math.max(0f, Math.min(1f, f));
+        }
+        return cp;
+    }
+
+    /** Qué parte (0..1) del intervalo [s, e] ya pasó; si el intervalo no dura nada, es de golpe en s. */
+    static float frac(long now, long s, long e) {
+        if (now <= s) return 0f;
+        if (e <= s || now >= e) return 1f;
+        return (now - s) / (float) (e - s);
+    }
+
+    /** Colorea cada letra con su progreso (lineal, sin curvas: el color sigue al tiempo real). null = línea completa. */
+    static void paintReal(LineSpan[] sp, float[] cp) {
         ArgbEvaluator ev = new ArgbEvaluator();
         for (int c = 0; c < sp.length; c++) {
-            float f = letters ? fw[wd[c]] * wn[c] - wi[c] : fw[wd[c]];
-            f = Math.max(0f, Math.min(1f, f));
-            f = f * f * (3f - 2f * f);
+            float f = cp == null ? 1f : cp[c];
             sp[c].color = f <= 0f ? LYR_DIM : f >= 1f ? LYR_ON : (int) ev.evaluate(f, LYR_DIM, LYR_ON);
         }
     }
@@ -1890,11 +1932,14 @@ public class MainActivity extends Activity implements ServiceConnection {
             String found = null;
             boolean net = true;
             try {
-                found = Online.find(title, artist, (long) t.duration);
+                found = Online.find(title, artist, t.album, (long) t.duration);
             } catch (java.io.IOException e) {
                 net = false;
             } catch (Exception ignored) { }
             final String ft = found;
+            final String fsrc = Online.lastSource;
+            final int flevel = Online.lastLevel;
+            final String fwords = Online.lastWords, fisrc = Online.lastIsrc;
             final boolean fnet = net;
             h.post(() -> {
                 fetching = false;
@@ -1907,16 +1952,24 @@ public class MainActivity extends Activity implements ServiceConnection {
                     return;
                 }
                 Store.saveLyr(this, t.id, ft);
-                if (Online.lastWords != null || Online.lastIsrc != null) Store.saveWords(this, t.id, Online.lastWords == null ? "" : Online.lastWords, Online.lastIsrc);
+                if (fwords != null || fisrc != null) Store.saveWords(this, t.id, fwords == null ? "" : fwords, fisrc);
+                Store.setLyrSrc(this, t.id, fsrc);
                 Store.setLyrOffset(this, t.id, 0);
                 Track c = svc == null ? null : svc.current();
                 if (c != null && c.id == t.id) reloadLyrics();
-                saveToFile(t, Lyrics.embedWords(ft, Online.lastWords));
+                saveToFile(t, Lyrics.embedWords(ft, fwords));
                 boolean sy = Lyrics.parse(ft).times != null;
-                boolean ww = Online.lastWords != null;
-                String why = ww ? "" : "\nlrc.red: " + (LrcRed.note.isEmpty() ? "sin datos" : LrcRed.note);
-                Toast.makeText(this, sy ? (Online.lastIsrc != null ? "Letra de lrc.red ✓ (" + (ww ? "palabra por palabra" : "por línea") + ")" + why : "Letra corregida ✓ (por línea)" + why)
-                        : "Letra corregida ✓ (solo texto: no encontré una con tiempos)", Toast.LENGTH_LONG).show();
+                String msg;
+                if (!sy) {
+                    msg = "Letra corregida ✓ (solo texto: ninguna fuente tiene tiempos para esta canción)";
+                } else if (flevel >= Ttml.LEVEL_WORD) {
+                    msg = "Letra de " + fsrc + " ✓ con sincronización " + (flevel == Ttml.LEVEL_SYLLABLE ? "por sílaba" : "por palabra");
+                } else {
+                    msg = "Letra de " + fsrc + " ✓, pero esta canción NO tiene sincronización por palabra ni por sílaba: solo por línea."
+                            + "\nlrc.red: " + (LrcRed.note.isEmpty() ? "sin datos" : LrcRed.note)
+                            + "\nBetter Lyrics: " + (BetterLyrics.note.isEmpty() ? "sin datos" : BetterLyrics.note);
+                }
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
             });
         }).start();
     }
@@ -2520,7 +2573,7 @@ public class MainActivity extends Activity implements ServiceConnection {
 
     void renderLyrics(boolean force) {
         if (lyr == null || svc == null) return;
-        int idx = lyr.times == null ? -1 : lyr.indexAt(svc.pos() + lyrOff);
+        int idx = lyr.times == null ? -1 : lyr.indexAt(svc.posExact() + lyrOff);
         if (!force && idx == lyrIdx) return;
         lyrIdx = idx;
         int base = lyr.times == null ? 0xF2FFFFFF : 0x66FFFFFF;
@@ -2606,22 +2659,8 @@ public class MainActivity extends Activity implements ServiceConnection {
     void miniKaraoke() {
         int i = lyrIdx;
         if (lyr == null || lyr.times == null || svc == null || mSp.length == 0 || i < 0 || i >= lyr.times.length) return;
-        long now = svc.pos() + lyrOff;
-        float[] fw = new float[mNw];
-        if (realOk(i, now) && lyr.ws[i].length == mNw) {
-            for (int k = 0; k < mNw; k++) {
-                fw[k] = Math.max(0f, Math.min(1f, (now - lyr.ws[i][k]) / (float) Math.max(90L, lyr.we[i][k] - lyr.ws[i][k])));
-            }
-        } else {
-            long t0 = lyr.times[i];
-            long span = i + 1 < lyr.times.length ? lyr.times[i + 1] - t0 : 4000;
-            float dur = Math.max(600f, Math.min(span * 0.85f, 7000f));
-            float p = (now - t0) / dur;
-            for (int k = 0; k < mNw; k++) {
-                fw[k] = Math.max(0f, Math.min(1f, (p - mA[k]) / Math.max(0.0001f, mB[k] - mA[k])));
-            }
-        }
-        paintChars(mSp, mWd, mWi, mWn, fw, Store.flag(this, "letters", false));
+        long now = svc.posExact() + lyrOff;
+        paintReal(mSp, realFill(i, now, mWd, mWi, mWn, mNw, Store.flag(this, "letters", false)));
         lyrBody.invalidate();
     }
 
@@ -2649,7 +2688,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         public void run() {
             if (!lyricsOpen() || svc == null) return;
             if (lyr == null) { if (land()) lyrBox.postDelayed(this, 250); return; }   // en horizontal la letra puede llegar después
-            int idx = lyr.times == null ? -1 : lyr.indexAt(svc.pos() + lyrOff);
+            int idx = lyr.times == null ? -1 : lyr.indexAt(svc.posExact() + lyrOff);
             renderFull(idx);
             if (lyr.times != null) karaoke();
             if (svc.isPlaying()) lyrBox.postOnAnimation(this);
@@ -2773,10 +2812,17 @@ public class MainActivity extends Activity implements ServiceConnection {
         View bottom = new View(this);
         lyrLines.addView(bottom, new LinearLayout.LayoutParams(MATCH, (int) (H * 0.7f)));
         Track ct = svc == null ? null : svc.current();
-        if (ct != null && Store.fromLrcRed(this, ct.id)) {
-            TextView cr = tv("Letra y tiempos: lrc.red", 12, 0x80FFFFFF, false);
+        if (lyr.times != null) {
+            int lv = lyr.level();
+            String src = ct == null ? null : Store.lyrSrc(this, ct.id);
+            if (src == null && ct != null && Store.fromLrcRed(this, ct.id)) src = "lrc.red";
+            String lvTxt = lv == Ttml.LEVEL_SYLLABLE ? "por sílaba" : lv == Ttml.LEVEL_WORD ? "por palabra" : "solo por línea";
+            final boolean bl = "Better Lyrics".equals(src);
+            TextView cr = tv("Sincronización: " + lvTxt + (src == null ? "" : "\nLetra y tiempos: " + src), 12, 0x80FFFFFF, false);
             cr.setPadding(dp(24), dp(8), dp(24), dp(8));
-            cr.setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://lrc.red"))));
+            if (src != null && (bl || "lrc.red".equals(src))) {
+                cr.setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(bl ? "https://better-lyrics.boidu.dev" : "https://lrc.red"))));
+            }
             lyrLines.addView(cr, lyrLines.getChildCount() - 1, new LinearLayout.LayoutParams(WRAP, WRAP));
         }
         fullFor = lyr;
@@ -2843,28 +2889,14 @@ public class MainActivity extends Activity implements ServiceConnection {
         if (lyr == null || lyr.times == null || svc == null) return;
         int i = fullIdx;
         if (i < 0 || i >= lines.length) return;
+        LyrLine rv = lines[i];
         if (!(Store.flag(this, "karaoke", true) || Store.flag(this, "letters", false))) {
-            for (LineSpan sp : lines[i].sp) sp.color = LYR_ON;
-            lines[i].invalidate();
+            paintReal(rv.sp, null);
+            rv.invalidate();
             return;
         }
-        LyrLine rv = lines[i];
-        long now = svc.pos() + lyrOff;
-        float[] fw = new float[rv.nw];
-        if (realOk(i, now) && lyr.ws[i].length == rv.nw) {   // tiempos reales de lrc.red
-            for (int k = 0; k < rv.nw; k++) {
-                fw[k] = Math.max(0f, Math.min(1f, (now - lyr.ws[i][k]) / (float) Math.max(90L, lyr.we[i][k] - lyr.ws[i][k])));
-            }
-        } else {
-            long t0 = lyr.times[i];
-            long span = i + 1 < lyr.times.length ? lyr.times[i + 1] - t0 : 4000;
-            float dur = Math.max(600f, Math.min(span * 0.85f, 7000f));
-            float p = (now - t0) / dur;
-            for (int k = 0; k < rv.nw; k++) {
-                fw[k] = Math.max(0f, Math.min(1f, (p - rv.a[k]) / Math.max(0.0001f, rv.b[k] - rv.a[k])));
-            }
-        }
-        paintChars(rv.sp, rv.wd, rv.wi, rv.wn, fw, Store.flag(this, "letters", false));
+        long now = svc.posExact() + lyrOff;
+        paintReal(rv.sp, realFill(i, now, rv.wd, rv.wi, rv.wn, rv.nw, Store.flag(this, "letters", false)));
         rv.invalidate();
     }
 

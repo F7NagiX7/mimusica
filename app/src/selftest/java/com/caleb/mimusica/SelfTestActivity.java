@@ -65,7 +65,7 @@ public class SelfTestActivity extends Activity {
         final int phase = getIntent().getIntExtra("phase", 1);
         new Thread(() -> {
             try {
-                if (phase == 1) phase1(); else phase2();
+                if (phase == 1) { ttmlTest(); phase1(); } else phase2();
             } catch (Throwable t) {
                 fails++;
                 Log.e(TAG, "FAIL excepción: " + Log.getStackTraceString(t));
@@ -143,6 +143,36 @@ public class SelfTestActivity extends Activity {
         String[] l = cv.list();
         check(when + ": sin carátulas en el almacenamiento privado (covers/)", l == null || l.length == 0);
         check(when + ": sin imagen temporal en la caché", !Art.coverTmp(this).exists());
+    }
+
+    /** Lector de TTML de lrc.red / Better Lyrics: sílabas, palabras y línea, con los tiempos originales. */
+    void ttmlTest() {
+        String x = "<tt xmlns=\"http://www.w3.org/ns/ttml\"><body><div>"
+                + "<p begin=\"0:10.000\" end=\"0:11.000\"><span begin=\"0:10.000\" end=\"0:10.200\">Hel</span><span begin=\"0:10.200\" end=\"0:10.500\">lo </span><span begin=\"0:10.600\" end=\"0:11.000\">world</span></p>"
+                + "<p begin=\"0:12.500\" end=\"0:13.000\"><span begin=\"0:12.500\" end=\"0:12.900\">Hi</span></p>"
+                + "</div></body></tt>";
+        Ttml.Parsed r = Ttml.parse(x);
+        check("TTML se lee", r != null);
+        if (r == null) return;
+        check("TTML nivel sílaba", r.level == Ttml.LEVEL_SYLLABLE);
+        check("TTML tiempo de línea exacto en ms", r.lrc.startsWith("[00:10.000]Hello world\n[00:12.500]Hi"));
+        String w0 = r.words.split("\n")[0];
+        check("TTML sílabas y palabra conservan sus tiempos", w0.equals("10000,10500~10000:10200:3~10200:10500:2;10600,11000"));
+        Lyrics.Doc d = Lyrics.parse(r.lrc);
+        d.attachWords(r.words);
+        check("Doc nivel sílaba", d.level() == Ttml.LEVEL_SYLLABLE && d.sy[0][0].length == 6 && d.sy[0][1] == null);
+        check("Doc tiempos de palabra", d.ws[1][0] == 12500 && d.we[1][0] == 12900);
+        check("Ajuste mueve palabra y sílabas", Lyrics.shiftWords(r.words, -1000).split("\n")[0].equals("9000,9500~9000:9200:3~9200:9500:2;9600,10000"));
+        check("Ajuste mueve las marcas de línea", Lyrics.shift(r.lrc, -1000).startsWith("[00:09.000]Hello world"));
+        String line = "<tt xmlns=\"http://www.w3.org/ns/ttml\"><body><div><p begin=\"0:01.000\" end=\"0:02.000\">Solo linea</p><p begin=\"0:03.000\" end=\"0:04.000\">Otra linea</p></div></body></tt>";
+        Ttml.Parsed l = Ttml.parse(line);
+        check("TTML solo línea NO se hace pasar por palabra", l != null && l.level == Ttml.LEVEL_LINE && l.words == null);
+        Lyrics.Doc dl = Lyrics.parse(l.lrc);
+        dl.attachWords(null);
+        check("Doc solo línea", dl.level() == Ttml.LEVEL_LINE && dl.ws == null);
+        Lyrics.Doc bad = Lyrics.parse(r.lrc);
+        bad.attachWords("10000,9000;1,2\n12500,12900");
+        check("Tiempos al revés se descartan", bad.ws == null || bad.ws[0] == null);
     }
 
     void phase1() throws Exception {
