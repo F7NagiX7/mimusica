@@ -153,7 +153,7 @@ public class SelfTestActivity extends Activity {
         check("YRC palabras con sus tiempos", y != null && y.words.equals("2000,2500;2500,3000\n4000,4500"));
         Prov.Out e = Prov.parseContent("[00:01.00]<00:01.00>Hello <00:01.50>world <00:02.00>\n[00:03.00]<00:03.00>Bye", "ELRC");
         check("LRC mejorado: cada palabra hasta que empieza la siguiente", e != null && e.words.equals("1000,1500;1500,2000\n3000,3800"));
-        Prov.Out p = Prov.parseContent("{\"lyrics\":[{\"time\":1000,\"duration\":1000,\"syllabus\":[{\"time\":1000,\"duration\":300,\"text\":\"Hel\"},{\"time\":1300,\"duration\":300,\"text\":\"lo \"},{\"time\":1600,\"duration\":400,\"text\":\"world\"}]},{\"time\":3000,\"duration\":500,\"text\":\"Line only\"}]}", "LP");
+        Prov.Out p = Prov.parsePlus("{\"lyrics\":[{\"time\":1000,\"duration\":1000,\"syllabus\":[{\"time\":1000,\"duration\":300,\"text\":\"Hel\"},{\"time\":1300,\"duration\":300,\"text\":\"lo \"},{\"time\":1600,\"duration\":400,\"text\":\"world\"}]},{\"time\":3000,\"duration\":500,\"text\":\"Line only\"}]}", "LP");
         check("LyricsPlus sílabas a palabras y línea suelta", p != null && p.word() && p.lrc.contains("[00:01.000]Hello world") && p.lrc.contains("[00:03.000]Line only") && p.words.startsWith("1000,1600;1600,2000\n"));
         Prov.Out l = Prov.parseContent("{\"lyrics\":\"[00:01.00]Uno\\n[00:02.00]Dos\"}", "U");
         check("LRC por línea NO se hace pasar por palabra", l != null && !l.word() && l.lrc.startsWith("[00:01.000]Uno"));

@@ -357,7 +357,10 @@ final class Prov {
     static String unwrap(String raw) {
         String v = raw.replace("\uFEFF", "").trim();
         if (v.isEmpty()) return null;
-        if (!(v.startsWith("{") || v.startsWith("["))) return v;
+        // solo es un JSON si lo parece de punta a punta ("[1000,500]texto" de QRC o "[00:01.00]texto" de LRC no lo son)
+        boolean obj = v.startsWith("{") && v.endsWith("}");
+        boolean arr = v.startsWith("[") && v.endsWith("]") && v.length() > 1 && "{\"[".indexOf(v.substring(1).trim().charAt(0)) >= 0;
+        if (!(obj || arr)) return v;
         try {
             Object j = v.startsWith("{") ? new JSONObject(v) : new JSONArray(v);
             String r = extract(j);
