@@ -69,14 +69,21 @@ final class Online {
 
     /** Tiempos por palabra de la última búsqueda (solo si la letra vino de lrc.red); null si no hay. */
     static String lastWords, lastIsrc;
+    /** Servicio del que salió la última letra con tiempos ("lrc.red", "BetterLyrics"…); "" si no se sabe. */
+    static String lastSource = "";
 
     private static String best; // letra sin tiempos de reserva (mientras se busca una con tiempos)
 
     /** Devuelve la letra (con tiempos si alguien la tiene) o null. Lanza IOException si no hubo internet. */
-    static synchronized String find(String rawTitle, String rawArtist, long durMs) throws IOException {
+    static String find(String rawTitle, String rawArtist, long durMs) throws IOException {
+        return find(rawTitle, rawArtist, "", durMs);
+    }
+
+    static synchronized String find(String rawTitle, String rawArtist, final String album, long durMs) throws IOException {
         best = null;
         lastWords = null;
         lastIsrc = null;
+        lastSource = "";
         String title = cleanTitle(rawTitle);
         String artist = cleanArtist(rawArtist);
         int dash = title.indexOf(" - ");               // "Artista - Título" metido en el título
@@ -101,11 +108,29 @@ final class Online {
             try {
                 switch (step) {
                     case "lrcred": {
-                        LrcRed.Result lr = LrcRed.find(title, artist, want);
-                        r = lr == null ? null : lr.lrc;
-                        if (lr != null) {
-                            lastWords = lr.words;
-                            lastIsrc = lr.isrc;
+                        // lrc.red, BiniLyrics, BetterLyrics, Portato, LyricsPlus y Unison a la vez (como Bit Chord)
+                        final String ft = title, fa = artist;
+                        final double fw = want;
+                        Prov.Out o = Prov.race(title, artist, album, durMs, new java.util.concurrent.Callable<Prov.Out>() {
+                            @Override public Prov.Out call() throws Exception {
+                                LrcRed.Result lr = LrcRed.find(ft, fa, fw);
+                                if (lr == null) return null;
+                                Prov.Out x = new Prov.Out();
+                                x.lrc = lr.lrc;
+                                x.words = lr.words == null || lr.words.replace("\n", "").replace(";", "").replace(",", "").trim().isEmpty() ? null : lr.words;
+                                x.isrc = lr.isrc;
+                                x.src = "lrc.red";
+                                return x;
+                            }
+                        });
+                        r = null;
+                        if (o != null) {
+                            r = o.lrc;
+                            lastWords = o.words;
+                            lastIsrc = o.isrc;
+                            lastSource = o.src;
+                        } else if (!Prov.reached) {
+                            throw new IOException("sin conexión");
                         }
                         break;
                     }

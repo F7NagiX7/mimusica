@@ -65,7 +65,7 @@ public class SelfTestActivity extends Activity {
         final int phase = getIntent().getIntExtra("phase", 1);
         new Thread(() -> {
             try {
-                if (phase == 1) phase1(); else phase2();
+                if (phase == 1) { provTest(); phase1(); } else phase2();
             } catch (Throwable t) {
                 fails++;
                 Log.e(TAG, "FAIL excepción: " + Log.getStackTraceString(t));
@@ -143,6 +143,24 @@ public class SelfTestActivity extends Activity {
         String[] l = cv.list();
         check(when + ": sin carátulas en el almacenamiento privado (covers/)", l == null || l.length == 0);
         check(when + ": sin imagen temporal en la caché", !Art.coverTmp(this).exists());
+    }
+
+    /** Lectores de los formatos de los servicios de letras (los mismos que usa Bit Chord). */
+    void provTest() throws Exception {
+        Prov.Out q = Prov.parseContent("[1000,1000]Hel(1000,300)lo (1300,300)world(1600,400)\n[4000,500]Bye(4000,500)", "QRC");
+        check("QRC palabras con sus tiempos", q != null && q.lrc.startsWith("[00:01.000]Hello world\n[00:04.000]Bye") && q.words.equals("1000,1600;1600,2000\n4000,4500"));
+        Prov.Out y = Prov.parseContent("[2000,1000](2000,500,0)Hi (2500,500,0)there\n[4000,500](4000,500,0)Yo", "YRC");
+        check("YRC palabras con sus tiempos", y != null && y.words.equals("2000,2500;2500,3000\n4000,4500"));
+        Prov.Out e = Prov.parseContent("[00:01.00]<00:01.00>Hello <00:01.50>world <00:02.00>\n[00:03.00]<00:03.00>Bye", "ELRC");
+        check("LRC mejorado: cada palabra hasta que empieza la siguiente", e != null && e.words.equals("1000,1500;1500,2000\n3000,3800"));
+        Prov.Out p = Prov.parseContent("{\"lyrics\":[{\"time\":1000,\"duration\":1000,\"syllabus\":[{\"time\":1000,\"duration\":300,\"text\":\"Hel\"},{\"time\":1300,\"duration\":300,\"text\":\"lo \"},{\"time\":1600,\"duration\":400,\"text\":\"world\"}]},{\"time\":3000,\"duration\":500,\"text\":\"Line only\"}]}", "LP");
+        check("LyricsPlus sílabas a palabras y línea suelta", p != null && p.word() && p.lrc.contains("[00:01.000]Hello world") && p.lrc.contains("[00:03.000]Line only") && p.words.startsWith("1000,1600;1600,2000\n"));
+        Prov.Out l = Prov.parseContent("{\"lyrics\":\"[00:01.00]Uno\\n[00:02.00]Dos\"}", "U");
+        check("LRC por línea NO se hace pasar por palabra", l != null && !l.word() && l.lrc.startsWith("[00:01.000]Uno"));
+        String tt = "<tt xmlns=\"http://www.w3.org/ns/ttml\"><body><div><p begin=\"0:10.000\" end=\"0:11.000\"><span begin=\"0:10.000\" end=\"0:10.500\">Hello </span><span begin=\"0:10.600\" end=\"0:11.000\">world</span></p><p begin=\"0:12.500\" end=\"0:13.000\"><span begin=\"0:12.500\" end=\"0:12.900\">Hi</span></p></div></body></tt>";
+        Prov.Out t = Prov.parseContent(new org.json.JSONObject().put("ttml", tt).toString(), "BL");
+        check("TTML dentro de JSON (BetterLyrics)", t != null && t.word() && t.words.startsWith("10000,10500;10600,11000"));
+        check("Texto sin tiempos no sirve", Prov.parseContent("solo texto\nsin tiempos", "X") == null);
     }
 
     void phase1() throws Exception {

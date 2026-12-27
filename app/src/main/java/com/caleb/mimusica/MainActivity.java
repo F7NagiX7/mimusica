@@ -1890,7 +1890,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             String found = null;
             boolean net = true;
             try {
-                found = Online.find(title, artist, (long) t.duration);
+                found = Online.find(title, artist, t.album, (long) t.duration);
             } catch (java.io.IOException e) {
                 net = false;
             } catch (Exception ignored) { }
@@ -1915,7 +1915,8 @@ public class MainActivity extends Activity implements ServiceConnection {
                 boolean sy = Lyrics.parse(ft).times != null;
                 boolean ww = Online.lastWords != null;
                 String why = ww ? "" : "\nlrc.red: " + (LrcRed.note.isEmpty() ? "sin datos" : LrcRed.note);
-                Toast.makeText(this, sy ? (Online.lastIsrc != null ? "Letra de lrc.red ✓ (" + (ww ? "palabra por palabra" : "por línea") + ")" + why : "Letra corregida ✓ (por línea)" + why)
+                Toast.makeText(this, sy ? (!Online.lastSource.isEmpty() ? "Letra de " + Online.lastSource + " ✓ (" + (ww ? "palabra por palabra" : "solo por línea: ningún servicio tiene tiempos por palabra de esta canción") + ")"
+                        : "Letra corregida ✓ (por línea)" + why)
                         : "Letra corregida ✓ (solo texto: no encontré una con tiempos)", Toast.LENGTH_LONG).show();
             });
         }).start();
