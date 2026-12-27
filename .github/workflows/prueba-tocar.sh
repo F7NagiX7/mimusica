@@ -6,7 +6,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell mkdir -p /sdcard/Music
 adb push prueba.mp3 /sdcard/Music/prueba.mp3
 adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Music/prueba.mp3 | tail -1
-sleep 15
+adb shell content insert --uri content://media/external/audio/media --bind _data:s:/sdcard/Music/prueba.mp3 --bind _display_name:s:prueba.mp3 --bind title:s:Prueba --bind artist:s:Tono --bind is_music:i:1 --bind duration:i:60000 --bind mime_type:s:audio/mpeg --bind _size:i:960965
+sleep 5
 adb logcat -c
 adb shell am start -W -n $PKG/.MainActivity
 sleep 12
