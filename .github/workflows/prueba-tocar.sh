@@ -10,7 +10,7 @@ sleep 15
 adb logcat -c
 adb shell am start -W -n $PKG/.MainActivity
 sleep 12
-dump() { adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb pull /sdcard/u.xml u.xml >/dev/null 2>&1; }
+dump() { adb shell uiautomator dump /data/local/tmp/u.xml >/dev/null 2>&1; adb pull /data/local/tmp/u.xml u.xml >/dev/null 2>&1; }
 dump
 echo "== textos en pantalla =="
 grep -o 'text="[^"]\+"' u.xml | head -40
@@ -30,7 +30,7 @@ dump
 echo "== textos después =="
 grep -o 'text="[^"]\+"' u.xml | head -30
 echo "== LOGCAT errores =="
-adb logcat -d | grep -i -B2 -A25 "FATAL EXCEPTION\|NoSuchMethod\|NoClassDef\|VerifyError\|AndroidRuntime" | head -150
+adb logcat -d | grep -i -B2 -A25 "FATAL EXCEPTION\|NoSuchMethod\|NoClassDef\|VerifyError\|VFY\|Could not find\|Failed to resolve\|Failed to verify" | head -200
 echo "== proceso =="
 adb shell ps | grep mimusica
 exit 0
