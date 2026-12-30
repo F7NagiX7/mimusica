@@ -109,6 +109,7 @@ public class MainActivity extends Activity implements ServiceConnection {
     /** Línea de la letra cuyo color se puede animar sin volver a medir el texto. */
     static final class LineSpan extends android.text.style.CharacterStyle {
         int color;
+        float rise, glow;          // px que sube la letra y radio del brillo
 
         LineSpan(int c) {
             color = c;
@@ -117,6 +118,8 @@ public class MainActivity extends Activity implements ServiceConnection {
         @Override
         public void updateDrawState(android.text.TextPaint tp) {
             tp.setColor(color);
+            if (rise != 0f) tp.baselineShift = (int) -rise;
+            if (glow > 0.5f) tp.setShadowLayer(glow, 0f, 0f, 0xB3FFFFFF);
         }
     }
     static final int LYR_DIM = 0x66FFFFFF, LYR_ON = 0xFFFFFFFF;
@@ -129,13 +132,16 @@ public class MainActivity extends Activity implements ServiceConnection {
     }
 
     /** Pinta letra por letra: fw[k] (0..1) es cuánto de la palabra k ya sonó; cada letra se enciende en su turno. */
-    static void paintChars(LineSpan[] sp, int[] wd, int[] wi, int[] wn, float[] fw, boolean letters) {
+    static void paintChars(LineSpan[] sp, int[] wd, int[] wi, int[] wn, float[] fw, boolean letters, float dp, float[] held) {
         ArgbEvaluator ev = new ArgbEvaluator();
         for (int c = 0; c < sp.length; c++) {
             float f = letters ? fw[wd[c]] * wn[c] - wi[c] : fw[wd[c]];
             f = Math.max(0f, Math.min(1f, f));
             f = f * f * (3f - 2f * f);
             sp[c].color = f <= 0f ? LYR_DIM : f >= 1f ? LYR_ON : (int) ev.evaluate(f, LYR_DIM, LYR_ON);
+            sp[c].rise = dp * 2f * f;                                                   // la letra que suena sube 2dp y se queda arriba
+            boolean long_ = held != null && held[wd[c]] >= 700f;                        // solo las notas largas brillan
+            sp[c].glow = long_ ? dp * 9f * (float) Math.sin(Math.PI * f) : 0f;
         }
     }
     Lyrics.Doc fullFor;
@@ -258,6 +264,18 @@ public class MainActivity extends Activity implements ServiceConnection {
 
     /** Curvas de movimiento suaves: arrancan rápido y frenan despacio (como las apps de Google y Apple). */
     static final android.view.animation.Interpolator EASE_OUT = new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f);
+    /** Resorte amortiguado: llega, se pasa un poquito y se asienta (en vez de una curva plana). */
+    static final class Spring implements android.view.animation.Interpolator {
+        final float z, w;
+        Spring(float damping, float freq) { z = damping; w = freq; }
+        @Override
+        public float getInterpolation(float t) {
+            if (t >= 1f) return 1f;
+            float wd = w * (float) Math.sqrt(1 - z * z);
+            return 1f - (float) (Math.exp(-z * w * t) * (Math.cos(wd * t) + z * w / wd * Math.sin(wd * t)));
+        }
+    }
+    static final Spring SPRING = new Spring(0.72f, 11f), SPRING_SOFT = new Spring(0.82f, 9f);
     static final android.view.animation.Interpolator EASE_IN = new android.view.animation.PathInterpolator(0.3f, 0f, 0.8f, 0.15f);
 
     /** Aparece con un fundido y un leve deslizamiento hacia arriba. */
@@ -279,8 +297,8 @@ public class MainActivity extends Activity implements ServiceConnection {
     void pop(final View v) {
         v.animate().cancel();
         v.animate().scaleX(0.82f).scaleY(0.82f).setStartDelay(0).setDuration(70)
-                .withEndAction(() -> v.animate().scaleX(1f).scaleY(1f).setDuration(160)
-                        .setInterpolator(new DecelerateInterpolator()).start()).start();
+                .withEndAction(() -> v.animate().scaleX(1f).scaleY(1f).setDuration(420)
+                        .setInterpolator(SPRING).start()).start();
     }
 
     /** "Vidrio" barato: blanco muy transparente con un borde fino. No desenfoca nada. */
@@ -297,9 +315,9 @@ public class MainActivity extends Activity implements ServiceConnection {
         v.setOnTouchListener((vw, e) -> {
             int a = e.getActionMasked();
             if (a == MotionEvent.ACTION_DOWN) {
-                vw.animate().scaleX(0.96f).scaleY(0.96f).setStartDelay(0).setDuration(90).start();
+                vw.animate().scaleX(0.95f).scaleY(0.95f).setStartDelay(0).setDuration(100).setInterpolator(EASE_OUT).start();
             } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
-                vw.animate().scaleX(1f).scaleY(1f).setStartDelay(0).setDuration(140).start();
+                vw.animate().scaleX(1f).scaleY(1f).setStartDelay(0).setDuration(380).setInterpolator(SPRING).start();
             }
             return false;
         });
@@ -2506,8 +2524,8 @@ public class MainActivity extends Activity implements ServiceConnection {
         lyrBox.setTranslationY(root.getHeight() * 0.35f);
         lyrBox.setAlpha(0f);
         lyrBox.animate().cancel();
-        lyrBox.animate().translationY(0).alpha(1f).setStartDelay(0).setDuration(420)
-                .setInterpolator(EASE_OUT).start();
+        lyrBox.animate().translationY(0).alpha(1f).setStartDelay(0).setDuration(560)
+                .setInterpolator(SPRING_SOFT).start();
         renderLyrics(true);
         if (Store.flag(this, "awake", true)) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         startLyrFrames();
@@ -2650,7 +2668,7 @@ public class MainActivity extends Activity implements ServiceConnection {
                 fw[k] = Math.max(0f, Math.min(1f, (p - mA[k]) / Math.max(0.0001f, mB[k] - mA[k])));
             }
         }
-        paintChars(mSp, mWd, mWi, mWn, fw, Store.flag(this, "letters", false));
+        paintChars(mSp, mWd, mWi, mWn, fw, Store.flag(this, "letters", false), 0f, null);
         lyrBody.invalidate();
     }
 
@@ -2669,6 +2687,44 @@ public class MainActivity extends Activity implements ServiceConnection {
         }
     }
 
+    /** Tres puntos que se llenan durante un silencio largo antes de una línea (como BitChord). */
+    static final class Dots extends View {
+        float p;          // 0..1 cuánto del silencio pasó; <0 = oculto
+        final android.graphics.Paint pt = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        long from, to;
+
+        Dots(Context c) {
+            super(c);
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas cv) {
+            if (p < 0f) return;
+            float d = getResources().getDisplayMetrics().density;
+            float fade = p > 0.93f ? Math.max(0f, (1f - p) / 0.07f) : Math.min(1f, p / 0.05f);
+            float breath = 1f + 0.06f * (float) Math.sin(p * 40f);
+            float r = 6f * d, gap = 22f * d, x0 = 30f * d + r, cy = getHeight() / 2f;
+            for (int k = 0; k < 3; k++) {
+                float f = Math.max(0f, Math.min(1f, p * 3f - k));
+                int a = (int) (255 * fade * (0.3f + 0.7f * f));
+                pt.setColor((a << 24) | 0xFFFFFF);
+                cv.drawCircle(x0 + k * gap, cy, r * breath * (0.85f + 0.15f * f), pt);
+            }
+        }
+    }
+
+    Dots[] dots = new Dots[0];
+    long[] dotFrom = new long[0];
+
+    void updateDots(long now) {
+        for (int i = 0; i < dots.length; i++) {
+            Dots d = dots[i];
+            if (d == null) continue;
+            float np = now < dotFrom[i] || now >= lyr.times[i] ? -1f : (now - dotFrom[i]) / (float) Math.max(1, lyr.times[i] - dotFrom[i]);
+            if (np != d.p) { d.p = np; d.invalidate(); }
+        }
+    }
+
     LyrLine[] lines = new LyrLine[0];
     float[] fromA, fromS, fromB, toA, toS, toB;
     ValueAnimator lyrTrans;
@@ -2680,7 +2736,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             if (lyr == null) { if (land()) lyrBox.postDelayed(this, 250); return; }   // en horizontal la letra puede llegar después
             int idx = lyr.times == null ? -1 : lyr.indexAt(svc.pos() + lyrOff);
             renderFull(idx);
-            if (lyr.times != null) karaoke();
+            if (lyr.times != null) { karaoke(); updateDots(svc.pos() + lyrOff); }
             if (svc.isPlaying()) lyrBox.postOnAnimation(this);
             else lyrBox.postDelayed(this, 120);
         }
@@ -2720,7 +2776,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             int d = idx < 0 ? i + 1 : Math.abs(i - idx);
             al[i] = d == 1 ? 0.74f : d == 2 ? 0.6f : d == 3 ? 0.48f : d == 4 ? 0.4f : 0.34f;   // valores de BitChord
             sc[i] = 0.98f;
-            bl[i] = !blurOk ? 0f : (d == 1 ? dp(1f) : d == 2 ? dp(1f) : d == 3 ? dp(1.7f) : dp(2.4f));
+            bl[i] = !blurOk ? 0f : (d == 1 ? dp(2.5f) : (d == 2 ? dp(4f) : dp(5.5f)));
         }
     }
 
@@ -2745,7 +2801,25 @@ public class MainActivity extends Activity implements ServiceConnection {
         lyrLines.addView(top, new LinearLayout.LayoutParams(MATCH, (int) (H * (land() ? 0.3f : 0.16f))));
         boolean sync = lyr.times != null;
         java.util.regex.Pattern word = java.util.regex.Pattern.compile("\\S+");
+        dots = new Dots[n];
+        dotFrom = new long[n];
         for (int i = 0; i < n; i++) {
+            if (sync && !lyr.lines[i].trim().isEmpty()) {
+                long prevEnd = 0;
+                if (i > 0) {
+                    prevEnd = lyr.times[i - 1] + 4000;
+                    if (lyr.we != null && i - 1 < lyr.we.length && lyr.we[i - 1] != null && lyr.we[i - 1].length > 0)
+                        prevEnd = lyr.we[i - 1][lyr.we[i - 1].length - 1];
+                    prevEnd = Math.min(prevEnd, lyr.times[i]);
+                }
+                if (lyr.times[i] - prevEnd >= 5000) {
+                    Dots dv = new Dots(this);
+                    dv.p = -1f;
+                    dots[i] = dv;
+                    dotFrom[i] = prevEnd + 600;
+                    lyrLines.addView(dv, new LinearLayout.LayoutParams(MATCH, dp(34)));
+                }
+            }
             LyrLine v = new LyrLine(this);
             v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, (land() ? 28 : 34) * lyrScale());
             v.setTypeface(Fonts.boldFace() != null ? Fonts.boldFace() : Typeface.DEFAULT_BOLD);
@@ -2831,7 +2905,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             lineTargets(idx, al, sc, bl);
             for (int i = 0; i < n; i++) applyLine(i, al[i], sc[i], bl[i]);
             if (sync && idx >= 0 && idx < n) {
-                for (LineSpan s : lines[idx].sp) s.color = LYR_DIM;
+                for (LineSpan s : lines[idx].sp) { s.color = LYR_DIM; s.rise = 0f; s.glow = 0f; }
                 lyrLines.post(() -> lyrScroll.scrollTo(0, scrollFor(idx)));
             } else {
                 lyrScroll.scrollTo(0, 0);
@@ -2842,8 +2916,8 @@ public class MainActivity extends Activity implements ServiceConnection {
         final int n = lines.length, old = fullIdx;
         fullIdx = idx;
         if (lyrTrans != null) lyrTrans.cancel();
-        if (old >= 0 && old < n) for (LineSpan s : lines[old].sp) s.color = LYR_ON;   // la que acaba queda completa
-        if (idx >= 0 && idx < n) for (LineSpan s : lines[idx].sp) s.color = LYR_DIM;  // la nueva empieza apagada
+        if (old >= 0 && old < n) for (LineSpan s : lines[old].sp) { s.color = LYR_ON; s.glow = 0f; s.rise = dp(2); }   // la que acaba queda completa
+        if (idx >= 0 && idx < n) for (LineSpan s : lines[idx].sp) { s.color = LYR_DIM; s.rise = 0f; s.glow = 0f; }  // la nueva empieza apagada
         fromA = new float[n]; fromS = new float[n]; fromB = new float[n];
         toA = new float[n]; toS = new float[n]; toB = new float[n];
         for (int i = 0; i < n; i++) {
@@ -2854,16 +2928,21 @@ public class MainActivity extends Activity implements ServiceConnection {
         lineTargets(idx, toA, toS, toB);
         final int s0 = lyrScroll.getScrollY(), s1 = scrollFor(idx);
         lyrTrans = ValueAnimator.ofFloat(0f, 1f);
-        lyrTrans.setDuration(560);
-        lyrTrans.setInterpolator(new DecelerateInterpolator(1.4f));
+        final int ref = idx < 0 ? 0 : idx;
+        final float total = 760f, step = 55f;               // las filas se abren en abanico: cada una sale un poco después que la anterior
+        lyrTrans.setDuration((long) total);
+        lyrTrans.setInterpolator(new android.view.animation.LinearInterpolator());
+        final DecelerateInterpolator dec = new DecelerateInterpolator(1.6f);
         lyrTrans.addUpdateListener(a -> {
-            float f = (float) a.getAnimatedValue();
+            float t = (float) a.getAnimatedValue();
             for (int i = 0; i < n; i++) {
                 if (fromA[i] == toA[i] && fromS[i] == toS[i] && fromB[i] == toB[i]) continue;
+                float delay = i > ref ? Math.min(i - ref, 4) * step : 0f;
+                float f = dec.getInterpolation(Math.max(0f, Math.min(1f, (t * total - delay) / (total - 4 * step))));
                 applyLine(i, fromA[i] + (toA[i] - fromA[i]) * f, fromS[i] + (toS[i] - fromS[i]) * f,
                         fromB[i] + (toB[i] - fromB[i]) * f);
             }
-            lyrScroll.scrollTo(0, (int) (s0 + (s1 - s0) * f));
+            lyrScroll.scrollTo(0, (int) (s0 + (s1 - s0) * dec.getInterpolation(Math.min(1f, t * 1.15f))));
         });
         lyrTrans.start();
     }
@@ -2881,8 +2960,10 @@ public class MainActivity extends Activity implements ServiceConnection {
         LyrLine rv = lines[i];
         long now = svc.pos() + lyrOff;
         float[] fw = new float[rv.nw];
+        float[] held = new float[rv.nw];
         if (realOk(i, now) && lyr.ws[i].length == rv.nw) {   // tiempos reales de lrc.red
             for (int k = 0; k < rv.nw; k++) {
+                held[k] = lyr.we[i][k] - lyr.ws[i][k];
                 fw[k] = Math.max(0f, Math.min(1f, (now - lyr.ws[i][k]) / (float) Math.max(90L, lyr.we[i][k] - lyr.ws[i][k])));
             }
         } else {
@@ -2891,10 +2972,11 @@ public class MainActivity extends Activity implements ServiceConnection {
             float dur = Math.max(600f, Math.min(span * 0.85f, 7000f));
             float p = (now - t0) / dur;
             for (int k = 0; k < rv.nw; k++) {
+                held[k] = 0f;   // sin tiempos reales no se sabe cuál nota es larga: sin brillo
                 fw[k] = Math.max(0f, Math.min(1f, (p - rv.a[k]) / Math.max(0.0001f, rv.b[k] - rv.a[k])));
             }
         }
-        paintChars(rv.sp, rv.wd, rv.wi, rv.wn, fw, Store.flag(this, "letters", false));
+        paintChars(rv.sp, rv.wd, rv.wi, rv.wn, fw, Store.flag(this, "letters", false), dp(1), held);
         rv.invalidate();
     }
 
@@ -4065,17 +4147,21 @@ public class MainActivity extends Activity implements ServiceConnection {
         syncVolume();
         player.setTranslationY(root.getHeight() * 0.35f);
         player.setAlpha(0f);
-        player.animate().translationY(0).alpha(1f).setStartDelay(0).setDuration(420)
-                .setInterpolator(EASE_OUT).start();
+        player.setScaleX(0.94f);
+        player.setScaleY(0.94f);
+        player.animate().translationY(0).alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(0).setDuration(560)
+                .setInterpolator(SPRING_SOFT).start();
         refresh();
     }
 
     void closePlayer() {
-        player.animate().translationY(root.getHeight() * 0.35f).alpha(0f).setStartDelay(0).setDuration(280)
+        player.animate().translationY(root.getHeight() * 0.35f).alpha(0f).scaleX(0.96f).scaleY(0.96f).setStartDelay(0).setDuration(280)
                 .setInterpolator(EASE_IN)
                 .withEndAction(() -> {
                     player.setVisibility(View.GONE);
                     player.setAlpha(1f);
+                    player.setScaleX(1f);
+                    player.setScaleY(1f);
                     landSync(false);
                     setNavColor(C_BG);
                 }).start();
