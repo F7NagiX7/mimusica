@@ -109,7 +109,7 @@ public class MainActivity extends Activity implements ServiceConnection {
     /** Línea de la letra cuyo color se puede animar sin volver a medir el texto. */
     static final class LineSpan extends android.text.style.CharacterStyle {
         int color;
-        float rise, glow;          // px que sube la letra y radio del brillo
+        float rise, glow, glowR = 12f;          // px que sube la letra, intensidad del brillo (0..1) y su radio (fijo: cambiarlo cada cuadro se traba)
 
         LineSpan(int c) {
             color = c;
@@ -119,7 +119,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         public void updateDrawState(android.text.TextPaint tp) {
             tp.setColor(color);
             if (rise != 0f) tp.baselineShift = (int) -rise;
-            if (glow > 0.5f) tp.setShadowLayer(glow, 0f, 0f, 0xB3FFFFFF);
+            if (glow > 0.01f) tp.setShadowLayer(glowR, 0f, 0f, ((int) (0xB3 * glow) << 24) | 0xFFFFFF);
         }
     }
     static final int LYR_DIM = 0x66FFFFFF, LYR_ON = 0xFFFFFFFF;
@@ -141,7 +141,9 @@ public class MainActivity extends Activity implements ServiceConnection {
             sp[c].color = f <= 0f ? LYR_DIM : f >= 1f ? LYR_ON : (int) ev.evaluate(f, LYR_DIM, LYR_ON);
             sp[c].rise = dp * 2f * f;                                                   // la letra que suena sube 2dp y se queda arriba
             boolean long_ = held != null && held[wd[c]] >= 700f;                        // solo las notas largas brillan
-            sp[c].glow = long_ ? dp * 9f * (float) Math.sin(Math.PI * f) : 0f;
+            float env = (float) Math.sin(Math.PI * f);
+            sp[c].glowR = dp * 9f;
+            sp[c].glow = long_ ? env * env * env : 0f;                                   // sube y baja muy suave
         }
     }
     Lyrics.Doc fullFor;
@@ -2734,7 +2736,12 @@ public class MainActivity extends Activity implements ServiceConnection {
         public void run() {
             if (!lyricsOpen() || svc == null) return;
             if (lyr == null) { if (land()) lyrBox.postDelayed(this, 250); return; }   // en horizontal la letra puede llegar después
-            int idx = lyr.times == null ? -1 : lyr.indexAt(svc.pos() + lyrOff);
+            long nowL = svc.pos() + lyrOff;
+            int idx = lyr.times == null ? -1 : lyr.indexAt(nowL);
+            if (lyr.times != null && dots.length == lyr.times.length) {      // silencio largo: el foco pasa a los 3 puntos, no se queda en la línea anterior
+                int j = idx + 1;
+                if (j >= 0 && j < dots.length && dots[j] != null && nowL >= dotFrom[j] && nowL < lyr.times[j]) idx = j;
+            }
             renderFull(idx);
             if (lyr.times != null) { karaoke(); updateDots(svc.pos() + lyrOff); }
             if (svc.isPlaying()) lyrBox.postOnAnimation(this);
