@@ -123,6 +123,65 @@ final class Stats {
         histFile(c).delete();
     }
 
+    /* ---------- Copia de seguridad: un archivo de texto que se puede guardar e importar tras reinstalar ---------- */
+
+    private static String enc(String x) {
+        try { return java.net.URLEncoder.encode(x, "UTF-8"); } catch (Exception e) { return x; }
+    }
+
+    private static String dec(String x) {
+        try { return java.net.URLDecoder.decode(x, "UTF-8"); } catch (Exception e) { return x; }
+    }
+
+    static synchronized void export(Context c, java.io.OutputStream os) throws java.io.IOException {
+        java.io.Writer w = new java.io.BufferedWriter(new java.io.OutputStreamWriter(os, "UTF-8"));
+        w.write("MIMUSICA-STATS 1\n");
+        for (Map.Entry<String, ?> en : p(c).getAll().entrySet()) {
+            Object v = en.getValue();
+            String t = v instanceof Long ? "L" : v instanceof Integer ? "I" : v instanceof String ? "S" : null;
+            if (t == null) continue;
+            w.write("P\t" + t + "\t" + enc(en.getKey()) + "\t" + enc(String.valueOf(v)) + "\n");
+        }
+        File hf = histFile(c);
+        if (hf.exists()) {
+            BufferedReader r = new BufferedReader(new java.io.InputStreamReader(new java.io.FileInputStream(hf), "UTF-8"));
+            String ln;
+            while ((ln = r.readLine()) != null) w.write("H\t" + ln + "\n");
+            r.close();
+        }
+        w.flush();
+    }
+
+    /** Reemplaza las estadísticas actuales por las del archivo. Devuelve false si no es un archivo de estadísticas. */
+    static synchronized boolean importFrom(Context c, java.io.InputStream is) throws java.io.IOException {
+        BufferedReader r = new BufferedReader(new java.io.InputStreamReader(is, "UTF-8"));
+        String head = r.readLine();
+        if (head == null || !head.startsWith("MIMUSICA-STATS")) return false;
+        SharedPreferences.Editor e = p(c).edit();
+        e.clear();
+        StringBuilder hist = new StringBuilder();
+        String ln;
+        while ((ln = r.readLine()) != null) {
+            if (ln.startsWith("H\t")) {
+                hist.append(ln, 2, ln.length()).append('\n');
+            } else if (ln.startsWith("P\t")) {
+                String[] a = ln.split("\t", 4);
+                if (a.length < 4) continue;
+                String k = dec(a[2]), v = dec(a[3]);
+                try {
+                    if (a[1].equals("L")) e.putLong(k, Long.parseLong(v));
+                    else if (a[1].equals("I")) e.putInt(k, Integer.parseInt(v));
+                    else e.putString(k, v);
+                } catch (NumberFormatException ignored) { }
+            }
+        }
+        e.commit();
+        FileWriter fw = new FileWriter(histFile(c), false);
+        fw.write(hist.toString());
+        fw.close();
+        return true;
+    }
+
     /** Canciones más escuchadas (por tiempo), hasta max. */
     static ArrayList<Row> topSongs(Context c, int max) {
         SharedPreferences sp = p(c);

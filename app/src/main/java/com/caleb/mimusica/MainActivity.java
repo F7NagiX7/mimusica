@@ -147,6 +147,8 @@ public class MainActivity extends Activity implements ServiceConnection {
     static final int REQ_DELETE = 78;
     static final int REQ_FONT = 79;
     static final int REQ_IMG = 80;
+    static final int REQ_STATS_OUT = 81;
+    static final int REQ_STATS_IN = 82;
     Track delT;
     LinearLayout lyrLines;
     TextView lyrSub;
@@ -2065,6 +2067,31 @@ public class MainActivity extends Activity implements ServiceConnection {
                     });
                 }).start();
             }
+        } else if (req == REQ_STATS_OUT || req == REQ_STATS_IN) {
+            if (res == RESULT_OK && data != null && data.getData() != null) {
+                final Uri u = data.getData();
+                final boolean out = req == REQ_STATS_OUT;
+                new Thread(() -> {
+                    String msg;
+                    try {
+                        if (out) {
+                            java.io.OutputStream os = getContentResolver().openOutputStream(u, "wt");
+                            Stats.export(this, os);
+                            os.close();
+                            msg = "Estadísticas guardadas ✓";
+                        } else {
+                            java.io.InputStream is = getContentResolver().openInputStream(u);
+                            boolean ok = Stats.importFrom(this, is);
+                            is.close();
+                            msg = ok ? "Estadísticas importadas ✓" : "Ese archivo no es de estadísticas";
+                        }
+                    } catch (Exception ex) {
+                        msg = "No se pudo " + (out ? "guardar" : "importar") + " el archivo";
+                    }
+                    final String m = msg;
+                    h.post(() -> Toast.makeText(this, m, Toast.LENGTH_LONG).show());
+                }).start();
+            }
         } else if (req == REQ_FONT) {
             if (res == RESULT_OK && data != null && data.getData() != null) importFont(data.getData());
         } else if (req == REQ_WRITE) {
@@ -3057,6 +3084,21 @@ public class MainActivity extends Activity implements ServiceConnection {
         fill(cs, valueRow("Estadísticas de uso", "Tu tiempo de escucha y lo más escuchado (solo dentro de la app)", () -> {
             d.dismiss();
             showStats();
+        }),
+        valueRow("Guardar estadísticas en un archivo", "Para no perderlas al desinstalar la app", () -> {
+            Intent it = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            it.addCategory(Intent.CATEGORY_OPENABLE);
+            it.setType("text/plain");
+            it.putExtra(Intent.EXTRA_TITLE, "mimusica-estadisticas.txt");
+            try { startActivityForResult(it, REQ_STATS_OUT); }
+            catch (Exception e) { Toast.makeText(this, "No hay un explorador de archivos disponible", Toast.LENGTH_LONG).show(); }
+        }),
+        valueRow("Importar estadísticas", "Reemplaza las actuales por las de un archivo guardado", () -> {
+            Intent it = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            it.addCategory(Intent.CATEGORY_OPENABLE);
+            it.setType("*/*");
+            try { startActivityForResult(it, REQ_STATS_IN); }
+            catch (Exception e) { Toast.makeText(this, "No hay un explorador de archivos disponible", Toast.LENGTH_LONG).show(); }
         }));
         list.addView(cs);
 
