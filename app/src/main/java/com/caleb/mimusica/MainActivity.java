@@ -1724,7 +1724,7 @@ public class MainActivity extends Activity implements ServiceConnection {
     void buildLyricsFull() {
         lyrBox = new LinearLayout(this);
         lyrBox.setOrientation(LinearLayout.VERTICAL);
-        lyrBox.setBackground(lyrFade);
+        lyrBox.setBackground(!land() && meshBd != null ? meshBd.flat() : lyrFade);
         // barrita de arriba: tocarla cierra la letra (como la hoja de Apple Music)
         View grab = new View(this);
         GradientDrawable gb = new GradientDrawable();
@@ -1740,7 +1740,7 @@ public class MainActivity extends Activity implements ServiceConnection {
 
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPadding(dp(18), dp(4), dp(14), dp(10));
+        top.setPadding(dp(30), dp(4), dp(22), dp(14));
         lyrCover = new ImageView(this);
         lyrCover.setOutlineProvider(new ViewOutlineProvider() {
             @Override
@@ -1749,15 +1749,15 @@ public class MainActivity extends Activity implements ServiceConnection {
             }
         });
         lyrCover.setClipToOutline(true);
-        top.addView(lyrCover, new LinearLayout.LayoutParams(dp(46), dp(46)));
+        top.addView(lyrCover, new LinearLayout.LayoutParams(dp(54), dp(54)));
         LinearLayout names = new LinearLayout(this);
         names.setOrientation(LinearLayout.VERTICAL);
-        lyrTitle = one(tv("Letra", 15, C_TXT, true));
-        lyrSub = one(tv("", 13, C_MUT, false));
+        lyrTitle = one(tv("Letra", 16, C_TXT, true));
+        lyrSub = one(tv("", 16, 0x8CFFFFFF, false));
         names.addView(lyrTitle);
         names.addView(lyrSub);
         LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, WRAP, 1f);
-        np.leftMargin = dp(12);
+        np.leftMargin = dp(14);
         top.addView(names, np);
         lyrHeart = ib(R.drawable.ic_heart_o, C_TXT);
         lyrHeart.setBackground(glass(dp(20)));
@@ -1772,13 +1772,14 @@ public class MainActivity extends Activity implements ServiceConnection {
             svc.syncSession();
             refreshLyrHeart();
         });
+        lyrHeart.setVisibility(View.GONE);
         top.addView(lyrHeart, new LinearLayout.LayoutParams(dp(40), dp(40)));
         ImageButton more = ib(R.drawable.ic_more, C_TXT);
-        more.setBackground(glass(dp(20)));
+        more.setBackground(null);
         more.setPadding(dp(9), dp(9), dp(9), dp(9));
         more.setOnClickListener(v -> showLyricsMenu());
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(dp(40), dp(40));
-        mp.leftMargin = dp(10);
+        mp.leftMargin = dp(4);
         top.addView(more, mp);
         lyrBox.addView(top);
 
@@ -2690,9 +2691,9 @@ public class MainActivity extends Activity implements ServiceConnection {
                 continue;
             }
             int d = idx < 0 ? i + 1 : Math.abs(i - idx);
-            al[i] = d == 1 ? 0.42f : (d == 2 ? 0.34f : 0.26f);
-            sc[i] = 0.94f;
-            bl[i] = !blurOk ? 0f : (d == 1 ? dp(2.5f) : (d == 2 ? dp(4f) : dp(5.5f)));
+            al[i] = d == 1 ? 0.74f : d == 2 ? 0.6f : d == 3 ? 0.48f : d == 4 ? 0.4f : 0.34f;   // valores de BitChord
+            sc[i] = 0.98f;
+            bl[i] = !blurOk ? 0f : (d == 1 ? dp(1f) : d == 2 ? dp(1f) : d == 3 ? dp(1.7f) : dp(2.4f));
         }
     }
 
@@ -2719,13 +2720,14 @@ public class MainActivity extends Activity implements ServiceConnection {
         java.util.regex.Pattern word = java.util.regex.Pattern.compile("\\S+");
         for (int i = 0; i < n; i++) {
             LyrLine v = new LyrLine(this);
-            v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 28 * lyrScale());
+            v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, (land() ? 28 : 34) * lyrScale());
             v.setTypeface(Fonts.boldFace() != null ? Fonts.boldFace() : Typeface.DEFAULT_BOLD);
             v.setTextColor(C_TXT);
-            v.setLineSpacing(dp(1), 1f);
-            v.setPadding(dp(24), dp(11), dp(24), dp(11));
+            v.setLineSpacing(dp(2), 1f);
+            v.setGravity(Gravity.START);
+            v.setPadding(dp(30), dp(7), dp(30), dp(7));
             v.addOnLayoutChangeListener((vw, l, t, r, b, ol, ot, orr, ob) -> {
-                vw.setPivotX(dp(24));
+                vw.setPivotX(dp(30));
                 vw.setPivotY((b - t) / 2f);
             });
             String text = lyr.lines[i];

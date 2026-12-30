@@ -120,7 +120,7 @@ class BackdropHandle internal constructor(val view: View, private val state: Bac
     private val snapBmp: Bitmap = Bitmap.createBitmap(SNAP_W, SNAP_H, Bitmap.Config.ARGB_8888).also {
         it.setPixels(shown, 0, SNAP_W, 0, 0, SNAP_W, SNAP_H)
     }
-    private val glasses = ArrayList<WeakReference<FrostedGlass>>()
+    private val glasses = ArrayList<WeakReference<Drawable>>()
     private var snapRaster: BlobRaster? = null
     private var firstSnap = true
     private val snapAnim = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -203,6 +203,13 @@ class BackdropHandle internal constructor(val view: View, private val state: Bac
         val g = FrostedGlass(this, radiusPx, strokePx, dim)
         glasses.removeAll { it.get() == null }
         glasses += WeakReference(g)
+        return g
+    }
+
+    /** Fondo liso de pantalla completa (la imagen del fondo estirada + velo oscuro de BitChord) para ponerlo como background de una vista. */
+    fun flat(): Drawable {
+        val g = FlatBackdrop(this)
+        glasses += WeakReference<Drawable>(g)
         return g
     }
 
