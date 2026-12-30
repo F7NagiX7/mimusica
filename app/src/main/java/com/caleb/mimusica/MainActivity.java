@@ -143,7 +143,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             boolean long_ = held != null && held[wd[c]] >= 700f;                        // solo las notas largas brillan
             float env = (float) Math.sin(Math.PI * f);
             sp[c].glowR = dp * 9f;
-            sp[c].glow = long_ ? env * env * env : 0f;                                   // sube y baja muy suave
+            sp[c].glow = 0f;                                   // sube y baja muy suave
         }
     }
     Lyrics.Doc fullFor;
@@ -2828,14 +2828,14 @@ public class MainActivity extends Activity implements ServiceConnection {
                 }
             }
             LyrLine v = new LyrLine(this);
-            v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, (land() ? 28 : 34) * lyrScale());
+            v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 28 * lyrScale());
             v.setTypeface(Fonts.boldFace() != null ? Fonts.boldFace() : Typeface.DEFAULT_BOLD);
             v.setTextColor(C_TXT);
-            v.setLineSpacing(dp(2), 1f);
+            v.setLineSpacing(dp(1), 1f);
             v.setGravity(Gravity.START);
-            v.setPadding(dp(30), dp(7), dp(30), dp(7));
+            v.setPadding(dp(24), dp(11), dp(24), dp(11));
             v.addOnLayoutChangeListener((vw, l, t, r, b, ol, ot, orr, ob) -> {
-                vw.setPivotX(dp(30));
+                vw.setPivotX(dp(24));
                 vw.setPivotY((b - t) / 2f);
             });
             String text = lyr.lines[i];
