@@ -138,8 +138,11 @@ public class MainActivity extends Activity implements ServiceConnection {
             f = Math.max(0f, Math.min(1f, f));
             f = f * f * (3f - 2f * f);
             sp[c].color = f <= 0f ? LYR_DIM : f >= 1f ? LYR_ON : (int) ev.evaluate(f, LYR_DIM, LYR_ON);
-            sp[c].rise = held == null ? 0f : dp * 2f * held[wd[c]];    // 'held' = subida de cada palabra (0..1), calculada por tiempo como en BitChord
-            sp[c].glow = 0f;
+            sp[c].rise = dp * 2f * f;                                                   // la letra que suena sube 2dp y se queda arriba
+            boolean long_ = held != null && held[wd[c]] >= 700f;                        // solo las notas largas brillan
+            float env = (float) Math.sin(Math.PI * f);
+            sp[c].glowR = dp * 9f;
+            sp[c].glow = 0f;                                   // sube y baja muy suave
         }
     }
     Lyrics.Doc fullFor;
@@ -3034,7 +3037,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         final int n = lines.length, old = fullIdx;
         fullIdx = idx;
         if (lyrTrans != null) lyrTrans.cancel();
-        if (old >= 0 && old < n) for (LineSpan s : lines[old].sp) { s.color = LYR_ON; s.glow = 0f; }   // la que acaba queda completa (su subida sigue bajando en settleLine)
+        if (old >= 0 && old < n) for (LineSpan s : lines[old].sp) { s.color = LYR_ON; s.glow = 0f; s.rise = dp(2); }   // la que acaba queda completa
         if (idx >= 0 && idx < n) for (LineSpan s : lines[idx].sp) { s.color = LYR_DIM; s.rise = 0f; s.glow = 0f; }  // la nueva empieza apagada
         fromA = new float[n]; fromS = new float[n]; fromB = new float[n];
         toA = new float[n]; toS = new float[n]; toB = new float[n];
@@ -3066,46 +3069,6 @@ public class MainActivity extends Activity implements ServiceConnection {
     }
 
     /** Enciende las palabras de la línea actual poco a poco, según el tiempo que le toca. */
-    static float sm(float x) { return x * x * (3f - 2f * x); }
-
-    /** Como wordLift de BitChord: la palabra sube rápido (entre 250 y 700 ms) al empezar a cantarse, más alto cuanto más se alarga, y baja en 700 ms al terminar.
-        No se estira a lo largo de toda la palabra: en una nota larga sube enseguida y se queda arriba. */
-    static float wordLift(long s, long e, long now) {
-        float dur = Math.max(0, e - s);
-        float riseMs = Math.max(250f, Math.min(700f, dur));
-        float rising = Math.max(0f, Math.min(1f, (now - s) / riseMs));
-        float falling = Math.max(0f, Math.min(1f, 1f - (now - e) / 700f));
-        float height = 0.25f + 0.75f * sm(Math.max(0f, Math.min(1f, (dur - 150f) / 750f)));
-        return height * sm(Math.min(rising, falling));
-    }
-
-    /** Ventana de tiempo de cada palabra de la línea i (reales si los hay; si no, estimados). */
-    void wordWin(int i, LyrLine rv, long now, long[] ws, long[] we) {
-        if (realOk(i, now) && lyr.ws[i].length == rv.nw) {
-            for (int k = 0; k < rv.nw; k++) { ws[k] = lyr.ws[i][k]; we[k] = lyr.we[i][k]; }
-        } else {
-            long t0 = lyr.times[i];
-            long span = i + 1 < lyr.times.length ? lyr.times[i + 1] - t0 : 4000;
-            float dur = Math.max(600f, Math.min(span * 0.85f, 7000f));
-            for (int k = 0; k < rv.nw; k++) { ws[k] = t0 + (long) (dur * rv.a[k]); we[k] = t0 + (long) (dur * rv.b[k]); }
-        }
-    }
-
-    /** La subida de las palabras de una línea que ya pasó sigue bajando hasta quedar en el piso. */
-    void settleLine(int i, long now) {
-        if (i < 0 || i >= lines.length) return;
-        LyrLine rv = lines[i];
-        boolean any = false;
-        for (LineSpan s : rv.sp) if (s.rise != 0f) { any = true; break; }
-        if (!any) return;
-        long[] ws = new long[rv.nw], we = new long[rv.nw];
-        wordWin(i, rv, now, ws, we);
-        float[] lift = new float[rv.nw];
-        for (int k = 0; k < rv.nw; k++) lift[k] = wordLift(ws[k], we[k], now);
-        for (int c = 0; c < rv.sp.length; c++) rv.sp[c].rise = dp(2) * lift[rv.wd[c]];
-        rv.invalidate();
-    }
-
     void karaoke() {
         if (lyr == null || lyr.times == null || svc == null) return;
         int i = fullIdx;
@@ -3119,13 +3082,9 @@ public class MainActivity extends Activity implements ServiceConnection {
         long now = lyrNowMs;
         float[] fw = new float[rv.nw];
         float[] held = new float[rv.nw];
-        long[] wsT = new long[rv.nw], weT = new long[rv.nw];
-        wordWin(i, rv, now, wsT, weT);
-        for (int k = 0; k < rv.nw; k++) held[k] = wordLift(wsT[k], weT[k], now);
-        settleLine(i - 1, now);
-        settleLine(i - 2, now);
         if (realOk(i, now) && lyr.ws[i].length == rv.nw) {   // tiempos reales de lrc.red
             for (int k = 0; k < rv.nw; k++) {
+                held[k] = lyr.we[i][k] - lyr.ws[i][k];
                 fw[k] = Math.max(0f, Math.min(1f, (now - lyr.ws[i][k]) / (float) Math.max(90L, lyr.we[i][k] - lyr.ws[i][k])));
             }
         } else {
@@ -3134,6 +3093,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             float dur = Math.max(600f, Math.min(span * 0.85f, 7000f));
             float p = (now - t0) / dur;
             for (int k = 0; k < rv.nw; k++) {
+                held[k] = 0f;   // sin tiempos reales no se sabe cuál nota es larga: sin brillo
                 fw[k] = Math.max(0f, Math.min(1f, (p - rv.a[k]) / Math.max(0.0001f, rv.b[k] - rv.a[k])));
             }
         }
