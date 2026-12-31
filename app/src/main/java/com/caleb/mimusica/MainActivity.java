@@ -1467,8 +1467,8 @@ public class MainActivity extends Activity implements ServiceConnection {
         }
         LinearLayout tc = new LinearLayout(this);
         tc.setOrientation(LinearLayout.VERTICAL);
-        pTitle = one(tv("", ls ? 17 : 19, C_TXT, true));
-        pArtist = one(tv("", ls ? 14 : 19, 0x99FFFFFF, false));
+        pTitle = one(tv("", ls ? 17 : 20, C_TXT, true));       // BitChord: título y artista de 20 sp
+        pArtist = one(tv("", ls ? 14 : 20, 0x99FFFFFF, false));
         tc.addView(pTitle);
         tc.addView(pArtist);
         tr.addView(tc, new LinearLayout.LayoutParams(0, WRAP, 1f));
@@ -1541,7 +1541,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         times.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
         times.addView(pDur);
         LinearLayout.LayoutParams tmp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        if (!ls) tmp.topMargin = -dp(6);
+        if (!ls) tmp.topMargin = -dp(3);
         if (!ls) body.addView(times, tmp);
         body.addView(new View(this), ls ? new LinearLayout.LayoutParams(MATCH, 0, 1.2f) : new LinearLayout.LayoutParams(MATCH, dp(38)));
 
@@ -1618,7 +1618,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             outTxt.setGravity(Gravity.CENTER);
             outTxt.setOnClickListener(v -> showOutput());
             LinearLayout.LayoutParams otp = new LinearLayout.LayoutParams(MATCH, WRAP);
-            otp.topMargin = dp(13);
+            otp.topMargin = dp(14);
             body.addView(outTxt, otp);
         } else {                           // como Apple Music: aleatorio y repetir a los lados de los controles, corazón junto a «más»
             GradientDrawable hb = new GradientDrawable();
