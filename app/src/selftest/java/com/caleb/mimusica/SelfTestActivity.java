@@ -195,8 +195,8 @@ public class SelfTestActivity extends Activity {
         v.nw = nw;
         v.setText(sb);
         f.addView(v, new android.widget.FrameLayout.LayoutParams(-1, -2));
-        final String[] names = {"sin mezcla", "capas (anterior)", "opacidad por letra (nuevo)"};
-        final int[] modes = {0, 1, 2};
+        final String[] names = {"calentamiento", "una pasada normal (sin subida)", "sin mezcla", "capas (anterior)", "opacidad por letra (nuevo)"};
+        final int[] modes = {3, 3, 0, 1, 2};
         final int FR = 300;
         final java.util.ArrayList<Double> frame = new java.util.ArrayList<>();
         android.view.Window win = getWindow();

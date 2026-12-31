@@ -2733,6 +2733,7 @@ public class MainActivity extends Activity implements ServiceConnection {
 
         void drawLine(android.graphics.Canvas cv) {
             android.text.Layout lay = getLayout();
+            if (mode == 3) { super.onDraw(cv); return; }     // solo prueba: una pasada normal, sin subida
             if (lay == null || sp.length == 0 || cs == null || cs.length != sp.length) { super.onDraw(cv); return; }
             float r0 = sp[0].rise;
             boolean same = true;
