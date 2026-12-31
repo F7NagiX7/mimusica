@@ -2691,7 +2691,7 @@ public class MainActivity extends Activity implements ServiceConnection {
 
         /** El texto se pinta siempre en píxeles enteros (también con translate fraccionario), y por eso subía a saltos.
             Solución: dibujar en el píxel de abajo y en el de arriba mezclados según la parte fraccionaria, que da movimiento suave. */
-        static int mode = 2;          // 0 = sin mezcla (solo prueba), 1 = capas (lento), 2 = opacidad por letra (rápido)
+        static int mode = 4;          // 0 = sin mezcla (solo prueba), 1 = capas (lento), 2 = opacidad por letra, 4 = copias en imagen (la más ligera)
         static long drawNs;           // tiempo total dentro de onDraw (para las pruebas de rendimiento)
 
         void drawShifted(android.graphics.Canvas cv, float rise, android.graphics.RectF clip) {
@@ -2731,8 +2731,88 @@ public class MainActivity extends Activity implements ServiceConnection {
             drawNs += System.nanoTime() - t0;
         }
 
+        /* Dos copias de la línea como imagen (tenue y brillante), como BitChord: por cuadro solo se pegan imágenes (recortadas y movidas),
+           en vez de volver a dibujar letra por letra, que en un celular lento era lo que hacía ir a pocos fps. */
+        android.graphics.Bitmap bmDim, bmOn;
+        final android.graphics.Paint bp = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+
+        void dropCache() {
+            if (bmDim != null) { bmDim.recycle(); bmDim = null; }
+            if (bmOn != null) { bmOn.recycle(); bmOn = null; }
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int ow, int oh) {
+            super.onSizeChanged(w, h, ow, oh);
+            dropCache();
+        }
+
+        void ensureCache() {
+            if (mode != 4 || bmDim != null || getLayout() == null || getWidth() <= 0 || getHeight() <= 0 || sp.length == 0 || cs == null) return;
+            try {
+                int[] col = new int[sp.length];
+                float[] ri = new float[sp.length];
+                for (int i = 0; i < sp.length; i++) { col[i] = sp[i].color; ri[i] = sp[i].rise; sp[i].rise = 0f; sp[i].mul = 1f; }
+                android.graphics.Bitmap d = android.graphics.Bitmap.createBitmap(getWidth(), getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
+                android.graphics.Bitmap o = android.graphics.Bitmap.createBitmap(getWidth(), getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
+                for (LineSpan x : sp) x.color = LYR_DIM;
+                super.onDraw(new android.graphics.Canvas(d));
+                for (LineSpan x : sp) x.color = LYR_ON;
+                super.onDraw(new android.graphics.Canvas(o));
+                for (int i = 0; i < sp.length; i++) { sp[i].color = col[i]; sp[i].rise = ri[i]; }
+                bmDim = d;
+                bmOn = o;
+            } catch (Throwable t) {
+                dropCache();
+            }
+        }
+
+        float fOf(int c) {
+            int al = (sp[c].color >>> 24) & 0xFF;
+            return Math.max(0f, Math.min(1f, (al - 0x66) / (float) (0xFF - 0x66)));
+        }
+
+        void drawCached(android.graphics.Canvas cv, android.text.Layout lay) {
+            float px = 0f, pt = 0f;      // las imágenes ya incluyen el relleno: se miden en coordenadas de la vista
+            float pl = getCompoundPaddingLeft(), ptop = getExtendedPaddingTop();
+            int c = 0;
+            while (c < sp.length) {
+                int line = lay.getLineForOffset(cs[c]);
+                float r = sp[c].rise;
+                int e = c + 1;
+                while (e < sp.length && lay.getLineForOffset(cs[e]) == line && Math.abs(sp[e].rise - r) < 0.05f) e++;
+                float rx0 = (c == 0 || lay.getLineForOffset(cs[c - 1]) != line) ? -100000f : pl + lay.getPrimaryHorizontal(cs[c]);
+                float rx1 = (e >= sp.length || lay.getLineForOffset(cs[e]) != line) ? 100000f : pl + lay.getPrimaryHorizontal(cs[e]);
+                float top = ptop + lay.getLineTop(line), bot = ptop + lay.getLineBottom(line);
+                cv.save();
+                cv.translate(0, -r);                       // las imágenes se mueven con desplazamiento fraccionario sin saltos
+                cv.clipRect(rx0, top, rx1, bot);
+                cv.drawBitmap(bmDim, 0, 0, bp);
+                int i = c;
+                while (i < e) {
+                    float f = fOf(i);
+                    if (f <= 0.003f) { i++; continue; }
+                    int j = i + 1;
+                    boolean full = f >= 0.997f;
+                    while (j < e && (full ? fOf(j) >= 0.997f : Math.abs(fOf(j) - f) < 0.004f)) j++;
+                    float sx0 = i == c ? rx0 : pl + lay.getPrimaryHorizontal(cs[i]);
+                    float sx1 = j >= e ? rx1 : pl + lay.getPrimaryHorizontal(cs[j]);
+                    cv.save();
+                    cv.clipRect(sx0, top, sx1, bot);
+                    bp.setAlpha(full ? 255 : (int) (255 * f));
+                    cv.drawBitmap(bmOn, 0, 0, bp);
+                    cv.restore();
+                    i = j;
+                }
+                bp.setAlpha(255);
+                cv.restore();
+                c = e;
+            }
+        }
+
         void drawLine(android.graphics.Canvas cv) {
             android.text.Layout lay = getLayout();
+            if (mode == 4 && bmDim != null && lay != null && cs != null && cs.length == sp.length && sp.length > 0) { drawCached(cv, lay); return; }
             if (mode == 3) { super.onDraw(cv); return; }     // solo prueba: una pasada normal, sin subida
             if (lay == null || sp.length == 0 || cs == null || cs.length != sp.length) { super.onDraw(cv); return; }
             float r0 = sp[0].rise;
@@ -3099,6 +3179,8 @@ public class MainActivity extends Activity implements ServiceConnection {
             return;
         }
         LyrLine rv = lines[i];
+        rv.ensureCache();
+        for (int q = 0; q < lines.length; q++) if ((q < i - 2 || q > i + 1) && lines[q].bmDim != null) lines[q].dropCache();
         long now = lyrNowMs;
         float[] fw = new float[rv.nw];
         float[] held = new float[rv.nw];
