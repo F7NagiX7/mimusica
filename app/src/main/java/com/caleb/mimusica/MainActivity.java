@@ -2726,7 +2726,7 @@ public class MainActivity extends Activity implements ServiceConnection {
     static final class Dots extends View {
         float p;          // 0..1 cuánto del silencio pasó; <0 = oculto
         final android.graphics.Paint pt = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        long from, to;
+        float span = 1f;   // duración del silencio en ms
 
         Dots(Context c) {
             super(c);
@@ -2736,26 +2736,40 @@ public class MainActivity extends Activity implements ServiceConnection {
         protected void onDraw(android.graphics.Canvas cv) {
             if (p < 0f) return;
             float d = getResources().getDisplayMetrics().density;
-            float fade = p > 0.93f ? Math.max(0f, (1f - p) / 0.07f) : Math.min(1f, p / 0.05f);
-            float breath = 1f + 0.06f * (float) Math.sin(p * 40f);
-            float r = 6f * d, gap = 22f * d, x0 = 30f * d + r, cy = getHeight() / 2f;
+            float swell = Math.min(1f, Math.min(p * span / 400f, (1f - p) * span / 350f));   // entra y sale con el silencio, como en BitChord
+            swell = Math.max(0f, swell);
+            float sc = 0.76f + 0.24f * swell;
+            float r = 6.5f * d, stride = 18f * d, x0 = 30f * d + r, cy = getHeight() / 2f;
+            cv.save();
+            cv.scale(sc, sc, 30f * d, cy);
             for (int k = 0; k < 3; k++) {
-                float f = Math.max(0f, Math.min(1f, p * 3f - k));
-                int a = (int) (255 * fade * (0.3f + 0.7f * f));
-                pt.setColor((a << 24) | 0xFFFFFF);
-                cv.drawCircle(x0 + k * gap, cy, r * breath * (0.85f + 0.15f * f), pt);
+                float lit = Math.max(0f, Math.min(1f, p * 3f - k));       // cada punto tiene su tercio del silencio y se llena en orden
+                float al = (0.25f + 0.75f * lit) * swell;
+                pt.setColor(((int) (255 * al) << 24) | 0xFFFFFF);
+                cv.drawCircle(x0 + k * stride, cy, r, pt);
             }
+            cv.restore();
         }
     }
 
+    static boolean isNoteMark(String t) {
+        boolean any = false;
+        for (int k = 0; k < t.length(); k++) {
+            char c = t.charAt(k);
+            if (c == '\u266A' || c == '\u266B' || c == '\u266C' || c == '\u2669') any = true;
+            else if (!Character.isWhitespace(c) && c != '\uFE0F' && c != '\uFE0E') return false;
+        }
+        return any;
+    }
+
     Dots[] dots = new Dots[0];
-    long[] dotFrom = new long[0];
+    long[] dotFrom = new long[0], dotTo = new long[0];
 
     void updateDots(long now) {
         for (int i = 0; i < dots.length; i++) {
             Dots d = dots[i];
             if (d == null) continue;
-            float np = now < dotFrom[i] || now >= lyr.times[i] ? -1f : (now - dotFrom[i]) / (float) Math.max(1, lyr.times[i] - dotFrom[i]);
+            float np = now < dotFrom[i] || now >= dotTo[i] ? -1f : (now - dotFrom[i]) / (float) Math.max(1, dotTo[i] - dotFrom[i]);
             if (np != d.p) { d.p = np; d.invalidate(); }
         }
     }
@@ -2773,7 +2787,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             int idx = lyr.times == null ? -1 : lyr.indexAt(nowL);
             if (lyr.times != null && dots.length == lyr.times.length) {      // silencio largo: el foco pasa a los 3 puntos, no se queda en la línea anterior
                 int j = idx + 1;
-                if (j >= 0 && j < dots.length && dots[j] != null && nowL >= dotFrom[j] && nowL < lyr.times[j]) idx = j;
+                if (j >= 0 && j < dots.length && dots[j] != null && nowL >= dotFrom[j] && nowL < dotTo[j]) idx = j;
             }
             renderFull(idx);
             if (lyr.times != null) { karaoke(); updateDots(svc.pos() + lyrOff); }
@@ -2843,22 +2857,31 @@ public class MainActivity extends Activity implements ServiceConnection {
         java.util.regex.Pattern word = java.util.regex.Pattern.compile("\\S+");
         dots = new Dots[n];
         dotFrom = new long[n];
+        dotTo = new long[n];
         for (int i = 0; i < n; i++) {
             if (sync && !lyr.lines[i].trim().isEmpty()) {
-                long prevEnd = 0;
-                if (i > 0) {
-                    prevEnd = lyr.times[i - 1] + 7000;      // sin tiempos reales: lo máximo que puede durar una línea
-                    if (lyr.we != null && i - 1 < lyr.we.length && lyr.we[i - 1] != null && lyr.we[i - 1].length > 0)
-                        prevEnd = lyr.we[i - 1][lyr.we[i - 1].length - 1] + 1500;   // margen: la última nota suele alargarse
-                    prevEnd = Math.min(prevEnd, lyr.times[i]);
-                }
-                if (lyr.times[i] - prevEnd >= 5000) {
+                // Como BitChord: solo hay puntos donde la línea anterior dice exactamente cuándo terminó de cantarse (tiempos por palabra)
+                long prevEnd = -1;
+                if (i == 0) prevEnd = 0;
+                else if (lyr.we != null && i - 1 < lyr.we.length && lyr.we[i - 1] != null && lyr.we[i - 1].length > 0)
+                    prevEnd = lyr.we[i - 1][lyr.we[i - 1].length - 1];
+                if (prevEnd >= 0 && (i == 0 || prevEnd > lyr.times[i - 1]) && lyr.times[i] - prevEnd >= 4000) {
                     Dots dv = new Dots(this);
                     dv.p = -1f;
+                    dv.span = lyr.times[i] - prevEnd;
                     dots[i] = dv;
-                    dotFrom[i] = prevEnd + 500;
+                    dotFrom[i] = prevEnd;
+                    dotTo[i] = lyr.times[i];
                     lyrLines.addView(dv, new LinearLayout.LayoutParams(MATCH, dp(34)));
                 }
+            } else if (sync && isNoteMark(lyr.lines[i])) {      // una línea que es solo ♪ es un silencio: se cuenta con puntos
+                Dots dv = new Dots(this);
+                dv.p = -1f;
+                dotFrom[i] = lyr.times[i];
+                dotTo[i] = i + 1 < n ? lyr.times[i + 1] : lyr.times[i] + 8000;
+                dv.span = dotTo[i] - dotFrom[i];
+                dots[i] = dv;
+                lyrLines.addView(dv, new LinearLayout.LayoutParams(MATCH, dp(34)));
             }
             LyrLine v = new LyrLine(this);
             v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 28 * lyrScale());
@@ -2872,6 +2895,7 @@ public class MainActivity extends Activity implements ServiceConnection {
                 vw.setPivotY((b - t) / 2f);
             });
             String text = lyr.lines[i];
+            if (sync && isNoteMark(text)) text = "";
             SpannableStringBuilder sb = new SpannableStringBuilder(text);
             java.util.ArrayList<int[]> rg = new java.util.ArrayList<>();
             java.util.regex.Matcher m = word.matcher(text);
