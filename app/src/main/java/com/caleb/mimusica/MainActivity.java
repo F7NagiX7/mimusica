@@ -1439,7 +1439,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         if (ls) body.setPadding((paneW - landCover()) / 2, dp(4), (paneW - landCover()) / 2, dp(6));
-        else body.setPadding(dp(30), dp(11), dp(30), dp(25));   // BitChord: margen lateral de 30 dp
+        else body.setPadding(dp(30), dp(4), dp(30), dp(25));   // BitChord: margen lateral de 30 dp
         col.addView(body, new LinearLayout.LayoutParams(MATCH, WRAP));
         player.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> {
             int h = (b - t) - (ls ? player.getPaddingTop() + player.getPaddingBottom() : heroH);
@@ -1496,6 +1496,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(34), dp(34));
         mlp.leftMargin = dp(8);
         tr.addView(more, mlp);
+        if (!ls) tr.setMinimumHeight(dp(60));        // BitChord: cabecera de 60 dp con título y artista centrados
         body.addView(tr, new LinearLayout.LayoutParams(MATCH, WRAP));
         final View spA = new View(this), spB = new View(this), spC = new View(this);   // huecos que se reparten como en BitChord (ver abajo)
         body.addView(spA, new LinearLayout.LayoutParams(MATCH, 0, ls ? 0.8f : 1f));
@@ -1544,28 +1545,27 @@ public class MainActivity extends Activity implements ServiceConnection {
         LinearLayout.LayoutParams tmp = new LinearLayout.LayoutParams(MATCH, WRAP);
         if (!ls) tmp.topMargin = -dp(3);
         if (!ls) body.addView(times, tmp);
-        body.addView(spB, ls ? new LinearLayout.LayoutParams(MATCH, 0, 1.2f) : new LinearLayout.LayoutParams(MATCH, dp(38)));
+        body.addView(spB, ls ? new LinearLayout.LayoutParams(MATCH, 0, 1.2f) : new LinearLayout.LayoutParams(MATCH, dp(32)));
 
         /* controles grandes, sin fondo */
         LinearLayout ctl = new LinearLayout(this);
         ctl.setGravity(Gravity.CENTER_VERTICAL);
         ImageButton prev = ib(R.drawable.ic_rew, 0xFFFFFFFF);
-        pPlay = ib(R.drawable.ic_play, 0xFFFFFFFF);
+        pPlay = new PlayPauseView(this);          // reproducir/pausar como BitChord
         ImageButton next = ib(R.drawable.ic_ffw, 0xFFFFFFFF);
         final int pq = ls ? dp(13) : dp(11), pl = ls ? dp(10) : dp(10);   // iconos de rebobinar/avanzar ~1.45x más grandes, como BitChord
         prev.setPadding(pq, pq, pq, pq);
         next.setPadding(pq, pq, pq, pq);
-        pPlay.setPadding(pl, pl, pl, pl);
         playBg = new GradientDrawable();          // ya no se dibuja; se conserva para el color de acento
         final int chh = ls ? dp(48) : dp(80);
         ctl.addView(prev, new LinearLayout.LayoutParams(0, chh, 1f));
-        ctl.addView(pPlay, new LinearLayout.LayoutParams(0, chh, 1f));
+        ctl.addView(pPlay, new LinearLayout.LayoutParams(0, ls ? dp(48) : dp(92), 1f));   // BitChord: zona táctil de 92 dp
         ctl.addView(next, new LinearLayout.LayoutParams(0, chh, 1f));
         LinearLayout.LayoutParams cpp = new LinearLayout.LayoutParams(MATCH, WRAP);
         cpp.topMargin = dp(8);
         if (!ls) { cpp.leftMargin = -dp(10); cpp.rightMargin = -dp(10); }   // en BitChord los botones de transporte llegan más a los lados
         body.addView(ctl, cpp);
-        body.addView(spC, ls ? new LinearLayout.LayoutParams(MATCH, 0, 1.0f) : new LinearLayout.LayoutParams(MATCH, dp(37)));
+        body.addView(spC, ls ? new LinearLayout.LayoutParams(MATCH, 0, 1.0f) : new LinearLayout.LayoutParams(MATCH, dp(31)));
         if (!ls) body.addOnLayoutChangeListener((v, l, t, rr, b, ol, ot, orr, ob) -> {
             /* Como BitChord: lo que sobra de alto se da primero a los dos huecos alrededor de los controles (hasta 48 dp en total,
                mitad arriba y mitad abajo); el resto queda entre el título y la letra (donde BitChord agranda la portada). */
@@ -1579,7 +1579,7 @@ public class MainActivity extends Activity implements ServiceConnection {
                 fixed += c.getHeight() + clp.topMargin + clp.bottomMargin;
             }
             int total = inner - fixed;                                     // alto elástico: A + B + C
-            int bBase = dp(14), cBase = dp(13), aMin = dp(20);
+            int bBase = dp(8), cBase = dp(7), aMin = dp(20);
             int spread = Math.max(0, Math.min(dp(48), total - aMin - bBase - cBase));
             spread -= spread % 2;
             int hb = bBase + spread / 2, hc = cBase + spread / 2, ha = Math.max(0, total - hb - hc);
@@ -1726,7 +1726,6 @@ public class MainActivity extends Activity implements ServiceConnection {
         }
 
         pPlay.setOnClickListener(v -> toggle());
-        press(pPlay);
         next.setOnClickListener(v -> {
             if (svc != null) svc.next(false);
         });
@@ -5018,7 +5017,6 @@ public class MainActivity extends Activity implements ServiceConnection {
         pPlay.setImageResource(icon);
         if (pl != lastPl) {
             lastPl = pl;
-            pop(pPlay);
             pop(miniPlay);
         }
         pShuf.setColorFilter(svc.shuffle ? acc : C_MUT);
