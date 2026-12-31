@@ -1439,7 +1439,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         if (ls) body.setPadding((paneW - landCover()) / 2, dp(4), (paneW - landCover()) / 2, dp(6));
-        else body.setPadding(dp(30), dp(28), dp(30), dp(25));   // BitChord: margen lateral de 30 dp
+        else body.setPadding(dp(30), dp(11), dp(30), dp(25));   // BitChord: margen lateral de 30 dp
         col.addView(body, new LinearLayout.LayoutParams(MATCH, WRAP));
         player.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> {
             int h = (b - t) - (ls ? player.getPaddingTop() + player.getPaddingBottom() : heroH);
@@ -1497,7 +1497,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         mlp.leftMargin = dp(8);
         tr.addView(more, mlp);
         body.addView(tr, new LinearLayout.LayoutParams(MATCH, WRAP));
-        body.addView(new View(this), new LinearLayout.LayoutParams(MATCH, 0, 0.8f));
+        body.addView(new View(this), new LinearLayout.LayoutParams(MATCH, 0, ls ? 0.8f : 1f));   // vertical: este es el único hueco elástico; los demás son fijos como en BitChord
 
         /* una línea de la letra: al tocarla se abre la letra grande */
         lyricsCard = new LinearLayout(this);
@@ -1515,7 +1515,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         press(lyricsCard);
         LinearLayout.LayoutParams lcp = new LinearLayout.LayoutParams(MATCH, WRAP);
         lcp.topMargin = dp(18);
-        lcp.bottomMargin = dp(2);
+        lcp.bottomMargin = ls ? dp(2) : -dp(2);
         if (!ls) body.addView(lyricsCard, lcp);
 
         /* barra de tiempo gruesa */
@@ -1540,8 +1540,10 @@ public class MainActivity extends Activity implements ServiceConnection {
         times.addView(pCur);
         times.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
         times.addView(pDur);
-        if (!ls) body.addView(times, new LinearLayout.LayoutParams(MATCH, WRAP));
-        body.addView(new View(this), new LinearLayout.LayoutParams(MATCH, 0, 1.2f));
+        LinearLayout.LayoutParams tmp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        if (!ls) tmp.topMargin = -dp(6);
+        if (!ls) body.addView(times, tmp);
+        body.addView(new View(this), ls ? new LinearLayout.LayoutParams(MATCH, 0, 1.2f) : new LinearLayout.LayoutParams(MATCH, dp(38)));
 
         /* controles grandes, sin fondo */
         LinearLayout ctl = new LinearLayout(this);
@@ -1562,7 +1564,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         cpp.topMargin = dp(8);
         if (!ls) { cpp.leftMargin = -dp(10); cpp.rightMargin = -dp(10); }   // en BitChord los botones de transporte llegan más a los lados
         body.addView(ctl, cpp);
-        body.addView(new View(this), new LinearLayout.LayoutParams(MATCH, 0, 1.0f));
+        body.addView(new View(this), ls ? new LinearLayout.LayoutParams(MATCH, 0, 1.0f) : new LinearLayout.LayoutParams(MATCH, dp(37)));
 
         /* volumen del teléfono */
         LinearLayout vol = new LinearLayout(this);
@@ -1571,7 +1573,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         volLo = vl;
         vl.setImageResource(R.drawable.ic_vol_low);
         vl.setColorFilter(0xE6FFFFFF);
-        vol.addView(vl, new LinearLayout.LayoutParams(dp(22), dp(22)));
+        vol.addView(vl, new LinearLayout.LayoutParams(ls ? dp(22) : dp(20), ls ? dp(22) : dp(20)));
         volSeek = new SeekBar(this);
         volSeek.setProgressDrawable(barDrawable(ls ? dp(6) : dp(6), pale()));
         volFill = lastFill;
@@ -1583,18 +1585,18 @@ public class MainActivity extends Activity implements ServiceConnection {
         volSeek.setPadding(dp(6), 0, dp(6), 0);
         volSeek.setSplitTrack(false);
         LinearLayout.LayoutParams vsp = new LinearLayout.LayoutParams(0, dp(28), 1f);
-        vsp.leftMargin = ls ? dp(10) : dp(5);
-        vsp.rightMargin = ls ? dp(10) : dp(5);
+        vsp.leftMargin = ls ? dp(10) : dp(4);
+        vsp.rightMargin = ls ? dp(10) : dp(4);
         vol.addView(volSeek, vsp);
         ImageView vh = new ImageView(this);
         volHi = vh;
         vh.setImageResource(R.drawable.ic_vol_high);
         vh.setColorFilter(0xE6FFFFFF);
-        vol.addView(vh, new LinearLayout.LayoutParams(dp(22), dp(22)));
+        vol.addView(vh, new LinearLayout.LayoutParams(ls ? dp(22) : dp(20), ls ? dp(22) : dp(20)));
         LinearLayout.LayoutParams volp = new LinearLayout.LayoutParams(MATCH, WRAP);
         volp.topMargin = dp(6);
         if (!ls) body.addView(vol, volp);
-        body.addView(new View(this), new LinearLayout.LayoutParams(MATCH, 0, 0.4f));
+        body.addView(new View(this), ls ? new LinearLayout.LayoutParams(MATCH, 0, 0.4f) : new LinearLayout.LayoutParams(MATCH, 0));
 
         /* fila de abajo: letra, aleatorio y repetir */
         LinearLayout bot = new LinearLayout(this);
@@ -1610,13 +1612,13 @@ public class MainActivity extends Activity implements ServiceConnection {
             bot.addView(outBtn, new LinearLayout.LayoutParams(0, dp(48), 1f));
             bot.addView(pHeart, new LinearLayout.LayoutParams(0, dp(48), 1f));
             LinearLayout.LayoutParams botp = new LinearLayout.LayoutParams(MATCH, WRAP);
-            botp.topMargin = dp(4);
+            botp.topMargin = dp(6);
             body.addView(bot, botp);
             outTxt = tv("Este teléfono", 12, 0xE6FFFFFF, false);
             outTxt.setGravity(Gravity.CENTER);
             outTxt.setOnClickListener(v -> showOutput());
             LinearLayout.LayoutParams otp = new LinearLayout.LayoutParams(MATCH, WRAP);
-            otp.topMargin = dp(10);
+            otp.topMargin = dp(13);
             body.addView(outTxt, otp);
         } else {                           // como Apple Music: aleatorio y repetir a los lados de los controles, corazón junto a «más»
             GradientDrawable hb = new GradientDrawable();
