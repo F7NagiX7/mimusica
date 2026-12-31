@@ -2778,19 +2778,59 @@ public class MainActivity extends Activity implements ServiceConnection {
     float[] fromA, fromS, fromB, toA, toS, toB;
     ValueAnimator lyrTrans;
 
+    /* Reloj de la letra (como el LyricClock de BitChord): corre solo en cada cuadro y las mediciones del reproductor
+       lo corrigen poco a poco; el reproductor da la posición a saltos y así se evita que la letra avance a saltos. */
+    double clkMs;
+    long clkLastNs, clkAnchorNs;
+    int clkLastPos = Integer.MIN_VALUE;
+    double clkAnchorMs;
+    boolean clkInit;
+    long lyrNowMs;
+
+    long lyrTick() {
+        long ns = System.nanoTime();
+        int p = svc.pos();
+        if (!clkInit || !svc.isPlaying()) {            // quieto: se muestra tal cual
+            clkMs = p;
+            clkAnchorMs = p;
+            clkAnchorNs = ns;
+            clkLastPos = p;
+            clkLastNs = ns;
+            clkInit = svc.isPlaying();
+            return (long) clkMs;
+        }
+        double dt = Math.min(100.0, (ns - clkLastNs) / 1e6);
+        clkLastNs = ns;
+        if (p != clkLastPos) {                          // medición nueva: se fecha cuando llegó
+            clkLastPos = p;
+            clkAnchorMs = p;
+            clkAnchorNs = ns;
+        }
+        double target = clkAnchorMs + (ns - clkAnchorNs) / 1e6;
+        double gap = target - clkMs;
+        if (Math.abs(gap) > 1200) {                     // salto real (buscar en la barra, siguiente canción): se va directo
+            clkMs = target;
+        } else {
+            double slew = Math.max(-0.25 * dt, Math.min(0.25 * dt, gap));   // corre hasta 25% más rápido o más lento, nunca se frena ni retrocede
+            clkMs += dt + slew;
+        }
+        return (long) clkMs;
+    }
+
     final Runnable lyrFrame = new Runnable() {
         @Override
         public void run() {
             if (!lyricsOpen() || svc == null) return;
             if (lyr == null) { if (land()) lyrBox.postDelayed(this, 250); return; }   // en horizontal la letra puede llegar después
-            long nowL = svc.pos() + lyrOff;
+            long nowL = lyrTick() + lyrOff;
+            lyrNowMs = nowL;
             int idx = lyr.times == null ? -1 : lyr.indexAt(nowL);
             if (lyr.times != null && dots.length == lyr.times.length) {      // silencio largo: el foco pasa a los 3 puntos, no se queda en la línea anterior
                 int j = idx + 1;
                 if (j >= 0 && j < dots.length && dots[j] != null && nowL >= dotFrom[j] && nowL < dotTo[j]) idx = j;
             }
             renderFull(idx);
-            if (lyr.times != null) { karaoke(); updateDots(svc.pos() + lyrOff); }
+            if (lyr.times != null) { karaoke(); updateDots(nowL); }
             if (svc.isPlaying()) lyrBox.postOnAnimation(this);
             else lyrBox.postDelayed(this, 120);
         }
@@ -3024,7 +3064,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             return;
         }
         LyrLine rv = lines[i];
-        long now = svc.pos() + lyrOff;
+        long now = lyrNowMs;
         float[] fw = new float[rv.nw];
         float[] held = new float[rv.nw];
         if (realOk(i, now) && lyr.ws[i].length == rv.nw) {   // tiempos reales de lrc.red
