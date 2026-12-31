@@ -208,8 +208,19 @@ public class SelfTestActivity extends Activity {
         loop[0] = () -> {
             int mi = st[0];
             if (mi >= modes.length) {
-                Log.i(TAG, "DONE phase=4 PASS");
-                finish();
+                // foto: la misma línea a medio cantar con el dibujo normal y con las copias en imagen
+                final android.os.Handler hh = new android.os.Handler(android.os.Looper.getMainLooper());
+                for (int q = 0; q < n; q++) {
+                    float t = Math.max(0f, Math.min(1f, 0.5f * nw - v.wd[q]));
+                    t = t * t * (3f - 2f * t);
+                    v.sp[q].rise = getResources().getDisplayMetrics().density * 2f * t;
+                    v.sp[q].color = t >= 1f ? 0xFFFFFFFF : ((int) (0x66 + (0xFF - 0x66) * t) << 24) | 0xFFFFFF;
+                }
+                MainActivity.LyrLine.mode = 3; v.invalidate();
+                hh.postDelayed(() -> Log.i(TAG, "HOLD normal"), 1500);
+                hh.postDelayed(() -> { MainActivity.LyrLine.mode = 4; v.ensureCache(); v.invalidate(); }, 5000);
+                hh.postDelayed(() -> Log.i(TAG, "HOLD imagen"), 6500);
+                hh.postDelayed(() -> { Log.i(TAG, "DONE phase=4 PASS"); finish(); }, 10000);
                 return;
             }
             if (st[1] == 0) { MainActivity.LyrLine.mode = modes[mi]; if (modes[mi] == 4) v.ensureCache(); MainActivity.LyrLine.drawNs = 0; frame.clear(); }

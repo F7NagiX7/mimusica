@@ -50,3 +50,5 @@ jobs:
             selftest.log
             compose.png
             compose_grad.png
+            letra_normal.png
+            letra_imagen.png

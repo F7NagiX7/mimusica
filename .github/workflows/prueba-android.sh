@@ -61,6 +61,10 @@ echo "===== RENDIMIENTO DE LA LETRA =====" | tee -a selftest.log
 adb shell am force-stop $PKG
 adb logcat -c
 adb shell am start -W -n $PKG/.SelfTestActivity --ei phase 4 | tee -a selftest.log
+for i in $(seq 1 60); do sleep 1; adb logcat -d -s SELFTEST:V | grep -q "HOLD normal" && break; done
+adb exec-out screencap -p > letra_normal.png
+for i in $(seq 1 60); do sleep 1; adb logcat -d -s SELFTEST:V | grep -q "HOLD imagen" && break; done
+adb exec-out screencap -p > letra_imagen.png
 for i in $(seq 1 60); do sleep 2; adb logcat -d -s SELFTEST:V | grep -q "DONE phase=4" && break; done
 adb logcat -d -s SELFTEST:V | grep "BENCH\|DONE phase=4" | tee -a selftest.log
 
