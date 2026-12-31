@@ -58,6 +58,7 @@ public class SelfTestActivity extends Activity {
             Log.i(TAG, "COMPOSE malla puesta");
             return;
         }
+        if (getIntent().getIntExtra("phase", 1) == 4) { bench(); return; }
         synchronized (SelfTestActivity.class) {          // Android a veces recrea la actividad al arrancar: que la prueba corra UNA sola vez
             if (started) return;
             started = true;
@@ -161,6 +162,81 @@ public class SelfTestActivity extends Activity {
         Prov.Out t = Prov.parseContent(new org.json.JSONObject().put("ttml", tt).toString(), "BL");
         check("TTML dentro de JSON (BetterLyrics)", t != null && t.word() && t.words.startsWith("10000,10500;10600,11000"));
         check("Texto sin tiempos no sirve", Prov.parseContent("solo texto\nsin tiempos", "X") == null);
+    }
+
+    /** Rendimiento de la subida de letras: mide cuánto tarda onDraw y los cuadros lentos, con 3 formas de dibujar. */
+    void bench() {
+        final android.widget.FrameLayout f = new android.widget.FrameLayout(this);
+        f.setBackgroundColor(0xFF101820);
+        setContentView(f);
+        final MainActivity.LyrLine v = new MainActivity.LyrLine(this);
+        v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 28);
+        v.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        v.setTextColor(0xFFFFFFFF);
+        v.setPadding(72, 33, 72, 33);
+        String text = "Va suspirando por las alcobas y susurrando versos de trova";
+        android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(text);
+        java.util.ArrayList<MainActivity.LineSpan> sps = new java.util.ArrayList<>();
+        java.util.ArrayList<Integer> wdl = new java.util.ArrayList<>(), csl = new java.util.ArrayList<>();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\S+").matcher(text);
+        int w = 0;
+        while (m.find()) {
+            for (int c = m.start(); c < m.end(); c++) {
+                MainActivity.LineSpan sp = new MainActivity.LineSpan(0xFFFFFFFF);
+                sb.setSpan(sp, c, c + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                sps.add(sp); wdl.add(w); csl.add(c);
+            }
+            w++;
+        }
+        final int nw = w, n = sps.size();
+        v.sp = sps.toArray(new MainActivity.LineSpan[0]);
+        v.wd = new int[n]; v.cs = new int[n];
+        for (int i = 0; i < n; i++) { v.wd[i] = wdl.get(i); v.cs[i] = csl.get(i); }
+        v.nw = nw;
+        v.setText(sb);
+        f.addView(v, new android.widget.FrameLayout.LayoutParams(-1, -2));
+        final String[] names = {"sin mezcla", "capas (anterior)", "opacidad por letra (nuevo)"};
+        final int[] modes = {0, 1, 2};
+        final int FR = 300;
+        final java.util.ArrayList<Double> frame = new java.util.ArrayList<>();
+        android.view.Window win = getWindow();
+        win.addOnFrameMetricsAvailableListener(fm -> frame.add(fm.getMetric(android.view.FrameMetrics.TOTAL_DURATION) / 1e6),
+                new android.os.Handler(android.os.Looper.getMainLooper()));
+        final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        final int[] st = {0, 0};   // modo, cuadro
+        final Runnable[] loop = new Runnable[1];
+        loop[0] = () -> {
+            int mi = st[0];
+            if (mi >= modes.length) {
+                Log.i(TAG, "DONE phase=4 PASS");
+                finish();
+                return;
+            }
+            if (st[1] == 0) { MainActivity.LyrLine.mode = modes[mi]; MainActivity.LyrLine.drawNs = 0; frame.clear(); }
+            // una palabra larga: la subida avanza despacio (≈4 s para llegar a 2 dp), como en una nota alargada
+            float p = st[1] / (float) FR;
+            for (int i = 0; i < n; i++) {
+                float t = Math.max(0f, Math.min(1f, p * nw - v.wd[i]));
+                t = t * t * (3f - 2f * t);
+                v.sp[i].rise = getResources().getDisplayMetrics().density * 2f * t;
+                v.sp[i].color = t >= 1f ? 0xFFFFFFFF : 0x66FFFFFF;
+            }
+            v.invalidate();
+            st[1]++;
+            if (st[1] >= FR) {
+                double ms = MainActivity.LyrLine.drawNs / 1e6 / FR;
+                java.util.ArrayList<Double> sorted = new java.util.ArrayList<>(frame);
+                java.util.Collections.sort(sorted);
+                double p90 = sorted.isEmpty() ? -1 : sorted.get((int) (sorted.size() * 0.9));
+                int slow = 0;
+                for (double d : sorted) if (d > 16.7) slow++;
+                Log.i(TAG, String.format(java.util.Locale.US, "BENCH %s: onDraw %.3f ms/cuadro | cuadros medidos %d, p90 %.1f ms, lentos(>16.7) %d", names[mi], ms, sorted.size(), p90, slow));
+                st[0]++;
+                st[1] = 0;
+            }
+            v.postOnAnimation(loop[0]);
+        };
+        v.postDelayed(loop[0], 1500);
     }
 
     void phase1() throws Exception {

@@ -57,4 +57,11 @@ adb install "$APK" || exit 1
 echo "===== FASE 2 (app recién reinstalada) =====" | tee -a selftest.log
 run_phase 2
 
+echo "===== RENDIMIENTO DE LA LETRA =====" | tee -a selftest.log
+adb shell am force-stop $PKG
+adb logcat -c
+adb shell am start -W -n $PKG/.SelfTestActivity --ei phase 4 | tee -a selftest.log
+for i in $(seq 1 60); do sleep 2; adb logcat -d -s SELFTEST:V | grep -q "DONE phase=4" && break; done
+adb logcat -d -s SELFTEST:V | grep "BENCH\|DONE phase=4" | tee -a selftest.log
+
 grep -q "COMPOSE estilo 0 PASS" selftest.log && grep -q "COMPOSE estilo 1 PASS" selftest.log && grep -q "DONE phase=1 PASS" selftest.log && grep -q "DONE phase=2 PASS" selftest.log

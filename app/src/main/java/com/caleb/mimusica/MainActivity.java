@@ -109,6 +109,7 @@ public class MainActivity extends Activity implements ServiceConnection {
     /** Línea de la letra cuyo color se puede animar sin volver a medir el texto. */
     static final class LineSpan extends android.text.style.CharacterStyle {
         int color;
+        float mul = 1f;            // multiplicador de opacidad (para mezclar dos posiciones de píxel sin capas)
         float rise, glow, glowR = 12f;          // px que sube la letra, intensidad del brillo (0..1) y su radio (fijo: cambiarlo cada cuadro se traba)
 
         LineSpan(int c) {
@@ -117,7 +118,7 @@ public class MainActivity extends Activity implements ServiceConnection {
 
         @Override
         public void updateDrawState(android.text.TextPaint tp) {
-            tp.setColor(color);
+            tp.setColor(mul >= 0.999f ? color : ((int) (((color >>> 24) & 0xFF) * mul) << 24) | (color & 0xFFFFFF));
             if (glow > 0.01f) tp.setShadowLayer(glowR, 0f, 0f, ((int) (0xB3 * glow) << 24) | 0xFFFFFF);
         }
     }
@@ -2690,16 +2691,28 @@ public class MainActivity extends Activity implements ServiceConnection {
 
         /** El texto se pinta siempre en píxeles enteros (también con translate fraccionario), y por eso subía a saltos.
             Solución: dibujar en el píxel de abajo y en el de arriba mezclados según la parte fraccionaria, que da movimiento suave. */
+        static int mode = 2;          // 0 = sin mezcla (solo prueba), 1 = capas (lento), 2 = opacidad por letra (rápido)
+        static long drawNs;           // tiempo total dentro de onDraw (para las pruebas de rendimiento)
+
         void drawShifted(android.graphics.Canvas cv, float rise, android.graphics.RectF clip) {
             float fl = (float) Math.floor(rise), fr = rise - fl;
+            if (mode == 0) { drawOnce(cv, Math.round(rise), clip); return; }
             if (fr < 0.04f) { drawOnce(cv, fl, clip); return; }
             if (fr > 0.96f) { drawOnce(cv, fl + 1f, clip); return; }
-            int save = cv.saveLayerAlpha(-8f, -8f, getWidth() + 8f, getHeight() + 8f, (int) (255 * (1f - fr)));
+            if (mode == 1) {
+                int save = cv.saveLayerAlpha(-8f, -8f, getWidth() + 8f, getHeight() + 8f, (int) (255 * (1f - fr)));
+                drawOnce(cv, fl, clip);
+                cv.restoreToCount(save);
+                save = cv.saveLayerAlpha(-8f, -8f, getWidth() + 8f, getHeight() + 8f, (int) (255 * fr));
+                drawOnce(cv, fl + 1f, clip);
+                cv.restoreToCount(save);
+                return;
+            }
+            for (LineSpan s : sp) s.mul = 1f - fr;
             drawOnce(cv, fl, clip);
-            cv.restoreToCount(save);
-            save = cv.saveLayerAlpha(-8f, -8f, getWidth() + 8f, getHeight() + 8f, (int) (255 * fr));
+            for (LineSpan s : sp) s.mul = fr;
             drawOnce(cv, fl + 1f, clip);
-            cv.restoreToCount(save);
+            for (LineSpan s : sp) s.mul = 1f;
         }
 
         void drawOnce(android.graphics.Canvas cv, float rise, android.graphics.RectF clip) {
@@ -2713,6 +2726,12 @@ public class MainActivity extends Activity implements ServiceConnection {
         /** La subida de cada letra se dibuja con desplazamiento fraccionario (baselineShift solo da saltos de 1 px). */
         @Override
         protected void onDraw(android.graphics.Canvas cv) {
+            long t0 = System.nanoTime();
+            drawLine(cv);
+            drawNs += System.nanoTime() - t0;
+        }
+
+        void drawLine(android.graphics.Canvas cv) {
             android.text.Layout lay = getLayout();
             if (lay == null || sp.length == 0 || cs == null || cs.length != sp.length) { super.onDraw(cv); return; }
             float r0 = sp[0].rise;
