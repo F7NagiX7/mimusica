@@ -118,7 +118,6 @@ public class MainActivity extends Activity implements ServiceConnection {
         @Override
         public void updateDrawState(android.text.TextPaint tp) {
             tp.setColor(color);
-            if (rise != 0f) tp.baselineShift = (int) -rise;
             if (glow > 0.01f) tp.setShadowLayer(glowR, 0f, 0f, ((int) (0xB3 * glow) << 24) | 0xFFFFFF);
         }
     }
@@ -2683,9 +2682,43 @@ public class MainActivity extends Activity implements ServiceConnection {
         int[] wd = new int[0], wi = new int[0], wn = new int[0];   // por letra: palabra, posición en la palabra, largo de la palabra
         int nw;
         float blur = 0f;
+        int[] cs;          // posición de cada letra en el texto
 
         LyrLine(Context c) {
             super(c);
+        }
+
+        /** La subida de cada letra se dibuja con desplazamiento fraccionario (baselineShift solo da saltos de 1 px). */
+        @Override
+        protected void onDraw(android.graphics.Canvas cv) {
+            android.text.Layout lay = getLayout();
+            if (lay == null || sp.length == 0 || cs == null || cs.length != sp.length) { super.onDraw(cv); return; }
+            float r0 = sp[0].rise;
+            boolean same = true;
+            for (LineSpan s : sp) if (Math.abs(s.rise - r0) > 0.01f) { same = false; break; }
+            if (same) {
+                cv.save();
+                cv.translate(0, -r0);
+                super.onDraw(cv);
+                cv.restore();
+                return;
+            }
+            float px = getCompoundPaddingLeft(), pt = getExtendedPaddingTop();
+            int c = 0;
+            while (c < sp.length) {
+                int line = lay.getLineForOffset(cs[c]);
+                float r = sp[c].rise;
+                int e = c + 1;
+                while (e < sp.length && lay.getLineForOffset(cs[e]) == line && Math.abs(sp[e].rise - r) < 0.05f) e++;
+                float x0 = (c == 0 || lay.getLineForOffset(cs[c - 1]) != line) ? -100000f : lay.getPrimaryHorizontal(cs[c]);
+                float x1 = (e >= sp.length || lay.getLineForOffset(cs[e]) != line) ? 100000f : lay.getPrimaryHorizontal(cs[e]);
+                cv.save();
+                cv.translate(0, -r);
+                cv.clipRect(px + x0, pt + lay.getLineTop(line), px + x1, pt + lay.getLineBottom(line));
+                super.onDraw(cv);
+                cv.restore();
+                c = e;
+            }
         }
     }
 
@@ -2814,16 +2847,16 @@ public class MainActivity extends Activity implements ServiceConnection {
             if (sync && !lyr.lines[i].trim().isEmpty()) {
                 long prevEnd = 0;
                 if (i > 0) {
-                    prevEnd = lyr.times[i - 1] + 4000;
+                    prevEnd = lyr.times[i - 1] + 7000;      // sin tiempos reales: lo máximo que puede durar una línea
                     if (lyr.we != null && i - 1 < lyr.we.length && lyr.we[i - 1] != null && lyr.we[i - 1].length > 0)
-                        prevEnd = lyr.we[i - 1][lyr.we[i - 1].length - 1];
+                        prevEnd = lyr.we[i - 1][lyr.we[i - 1].length - 1] + 1500;   // margen: la última nota suele alargarse
                     prevEnd = Math.min(prevEnd, lyr.times[i]);
                 }
                 if (lyr.times[i] - prevEnd >= 5000) {
                     Dots dv = new Dots(this);
                     dv.p = -1f;
                     dots[i] = dv;
-                    dotFrom[i] = prevEnd + 600;
+                    dotFrom[i] = prevEnd + 500;
                     lyrLines.addView(dv, new LinearLayout.LayoutParams(MATCH, dp(34)));
                 }
             }
@@ -2850,7 +2883,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             int nch = 0;
             for (int[] r : rg) nch += r[1] - r[0];
             LineSpan[] sp = new LineSpan[nch];
-            int[] cwd = new int[nch], cwi = new int[nch], cwn = new int[nch];
+            int[] cwd = new int[nch], cwi = new int[nch], cwn = new int[nch], ccs = new int[nch];
             float[] fa = new float[rg.size()], fb = new float[rg.size()];
             float cum = 0;
             int ci = 0;
@@ -2859,6 +2892,7 @@ public class MainActivity extends Activity implements ServiceConnection {
                 for (int j = 0; j < wl; j++) {
                     sp[ci] = new LineSpan(LYR_ON);
                     sb.setSpan(sp[ci], rg.get(k)[0] + j, rg.get(k)[0] + j + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    ccs[ci] = rg.get(k)[0] + j;
                     cwd[ci] = k;
                     cwi[ci] = j;
                     cwn[ci] = wl;
@@ -2869,6 +2903,7 @@ public class MainActivity extends Activity implements ServiceConnection {
                 fb[k] = cum / total;
             }
             v.sp = sp;
+            v.cs = ccs;
             v.wd = cwd;
             v.wi = cwi;
             v.wn = cwn;
