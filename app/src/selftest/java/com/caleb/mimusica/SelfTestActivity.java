@@ -200,7 +200,7 @@ public class SelfTestActivity extends Activity {
         final int FR = 300;
         final java.util.ArrayList<Double> frame = new java.util.ArrayList<>();
         android.view.Window win = getWindow();
-        win.addOnFrameMetricsAvailableListener(fm -> frame.add(fm.getMetric(android.view.FrameMetrics.TOTAL_DURATION) / 1e6),
+        win.addOnFrameMetricsAvailableListener((wn, fm, dc) -> frame.add(fm.getMetric(android.view.FrameMetrics.TOTAL_DURATION) / 1e6),
                 new android.os.Handler(android.os.Looper.getMainLooper()));
         final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
         final int[] st = {0, 0};   // modo, cuadro
