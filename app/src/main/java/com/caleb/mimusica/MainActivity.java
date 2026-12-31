@@ -2688,6 +2688,28 @@ public class MainActivity extends Activity implements ServiceConnection {
             super(c);
         }
 
+        /** El texto se pinta siempre en píxeles enteros (también con translate fraccionario), y por eso subía a saltos.
+            Solución: dibujar en el píxel de abajo y en el de arriba mezclados según la parte fraccionaria, que da movimiento suave. */
+        void drawShifted(android.graphics.Canvas cv, float rise, android.graphics.RectF clip) {
+            float fl = (float) Math.floor(rise), fr = rise - fl;
+            if (fr < 0.04f) { drawOnce(cv, fl, clip); return; }
+            if (fr > 0.96f) { drawOnce(cv, fl + 1f, clip); return; }
+            int save = cv.saveLayerAlpha(-8f, -8f, getWidth() + 8f, getHeight() + 8f, (int) (255 * (1f - fr)));
+            drawOnce(cv, fl, clip);
+            cv.restoreToCount(save);
+            save = cv.saveLayerAlpha(-8f, -8f, getWidth() + 8f, getHeight() + 8f, (int) (255 * fr));
+            drawOnce(cv, fl + 1f, clip);
+            cv.restoreToCount(save);
+        }
+
+        void drawOnce(android.graphics.Canvas cv, float rise, android.graphics.RectF clip) {
+            cv.save();
+            cv.translate(0, -rise);
+            if (clip != null) cv.clipRect(clip);
+            super.onDraw(cv);
+            cv.restore();
+        }
+
         /** La subida de cada letra se dibuja con desplazamiento fraccionario (baselineShift solo da saltos de 1 px). */
         @Override
         protected void onDraw(android.graphics.Canvas cv) {
@@ -2697,10 +2719,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             boolean same = true;
             for (LineSpan s : sp) if (Math.abs(s.rise - r0) > 0.01f) { same = false; break; }
             if (same) {
-                cv.save();
-                cv.translate(0, -r0);
-                super.onDraw(cv);
-                cv.restore();
+                drawShifted(cv, r0, null);
                 return;
             }
             float px = getCompoundPaddingLeft(), pt = getExtendedPaddingTop();
@@ -2712,11 +2731,7 @@ public class MainActivity extends Activity implements ServiceConnection {
                 while (e < sp.length && lay.getLineForOffset(cs[e]) == line && Math.abs(sp[e].rise - r) < 0.05f) e++;
                 float x0 = (c == 0 || lay.getLineForOffset(cs[c - 1]) != line) ? -100000f : lay.getPrimaryHorizontal(cs[c]);
                 float x1 = (e >= sp.length || lay.getLineForOffset(cs[e]) != line) ? 100000f : lay.getPrimaryHorizontal(cs[e]);
-                cv.save();
-                cv.translate(0, -r);
-                cv.clipRect(px + x0, pt + lay.getLineTop(line), px + x1, pt + lay.getLineBottom(line));
-                super.onDraw(cv);
-                cv.restore();
+                drawShifted(cv, r, new android.graphics.RectF(px + x0, pt + lay.getLineTop(line), px + x1, pt + lay.getLineBottom(line)));
                 c = e;
             }
         }
