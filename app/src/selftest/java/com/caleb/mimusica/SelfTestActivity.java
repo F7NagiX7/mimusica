@@ -216,7 +216,7 @@ public class SelfTestActivity extends Activity {
                     v.sp[q].rise = getResources().getDisplayMetrics().density * 2f * t;
                     v.sp[q].color = t >= 1f ? 0xFFFFFFFF : ((int) (0x66 + (0xFF - 0x66) * t) << 24) | 0xFFFFFF;
                 }
-                MainActivity.LyrLine.mode = 3; v.invalidate();
+                MainActivity.LyrLine.mode = 0; v.invalidate();
                 hh.postDelayed(() -> Log.i(TAG, "HOLD normal"), 1500);
                 hh.postDelayed(() -> { MainActivity.LyrLine.mode = 4; v.ensureCache(); v.invalidate(); }, 5000);
                 hh.postDelayed(() -> Log.i(TAG, "HOLD imagen"), 6500);
