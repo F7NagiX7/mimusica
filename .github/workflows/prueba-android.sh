@@ -66,6 +66,15 @@ adb exec-out screencap -p > letra_normal.png
 for i in $(seq 1 60); do sleep 1; adb logcat -d -s SELFTEST:V | grep -q "HOLD imagen" && break; done
 adb exec-out screencap -p > letra_imagen.png
 for i in $(seq 1 60); do sleep 2; adb logcat -d -s SELFTEST:V | grep -q "DONE phase=4" && break; done
+python3 - <<'PY' | tee -a selftest.log
+from PIL import Image, ImageChops
+a = Image.open("letra_normal.png").convert("L"); b = Image.open("letra_imagen.png").convert("L")
+bbox_a = a.point(lambda v: 255 if v > 90 else 0).getbbox(); bbox_b = b.point(lambda v: 255 if v > 90 else 0).getbbox()
+d = ImageChops.difference(a, b)
+px = list(d.getdata()); n = len(px)
+print("LETRA tamaño", a.size, "| zona de texto normal", bbox_a, "| imagen", bbox_b)
+print("LETRA píxeles distintos >40:", sum(1 for v in px if v > 40), "de", sum(1 for v in a.getdata() if v > 90), "píxeles de texto | dif. media", round(sum(px)/n, 3))
+PY
 adb logcat -d -s SELFTEST:V | grep "BENCH\|DONE phase=4" | tee -a selftest.log
 
 grep -q "COMPOSE estilo 0 PASS" selftest.log && grep -q "COMPOSE estilo 1 PASS" selftest.log && grep -q "DONE phase=1 PASS" selftest.log && grep -q "DONE phase=2 PASS" selftest.log
