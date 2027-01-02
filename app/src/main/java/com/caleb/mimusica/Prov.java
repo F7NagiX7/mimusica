@@ -612,7 +612,7 @@ final class Prov {
     }
 
     static volatile List<String> cur = new ArrayList<>(java.util.Arrays.asList("lrcred", "bini", "better", "portato", "plus", "unison", "kugou"));
-    static final String[] KEYS = {"lrcred", "bini", "better", "portato", "plus", "unison", "kugou"};
+    static final String[] PKEYS = {"lrcred", "bini", "better", "portato", "plus", "unison", "kugou"};
     static final String[] NAMES = {"lrc.red", "BiniLyrics", "BetterLyrics", "BetterLyrics Portato", "LyricsPlus", "Unison", "KuGou"};
 
     /** Orden guardado (como en los Ajustes de BitChord); lo que falte se añade al final en el orden de fábrica. */
@@ -620,14 +620,14 @@ final class Prov {
         ArrayList<String> o = new ArrayList<>();
         String sv = c.getSharedPreferences("mimusica", android.content.Context.MODE_PRIVATE).getString("provorder", "");
         for (String k : sv.split(",")) {
-            for (String d : KEYS) if (d.equals(k) && !o.contains(k)) o.add(k);
+            for (String d : PKEYS) if (d.equals(k) && !o.contains(k)) o.add(k);
         }
-        for (String d : KEYS) if (!o.contains(d)) o.add(d);
+        for (String d : PKEYS) if (!o.contains(d)) o.add(d);
         return o;
     }
 
     static String nameOf(String key) {
-        for (int i = 0; i < KEYS.length; i++) if (KEYS[i].equals(key)) return NAMES[i];
+        for (int i = 0; i < PKEYS.length; i++) if (PKEYS[i].equals(key)) return NAMES[i];
         return key;
     }
 
