@@ -611,30 +611,50 @@ final class Prov {
         return sb.toString();
     }
 
+    static volatile List<String> cur = new ArrayList<>(java.util.Arrays.asList("lrcred", "bini", "better", "portato", "plus", "unison", "kugou"));
+    static final String[] KEYS = {"lrcred", "bini", "better", "portato", "plus", "unison", "kugou"};
+    static final String[] NAMES = {"lrc.red", "BiniLyrics", "BetterLyrics", "BetterLyrics Portato", "LyricsPlus", "Unison", "KuGou"};
+
+    /** Orden guardado (como en los Ajustes de BitChord); lo que falte se añade al final en el orden de fábrica. */
+    static ArrayList<String> order(android.content.Context c) {
+        ArrayList<String> o = new ArrayList<>();
+        String sv = c.getSharedPreferences("mimusica", android.content.Context.MODE_PRIVATE).getString("provorder", "");
+        for (String k : sv.split(",")) {
+            for (String d : KEYS) if (d.equals(k) && !o.contains(k)) o.add(k);
+        }
+        for (String d : KEYS) if (!o.contains(d)) o.add(d);
+        return o;
+    }
+
+    static String nameOf(String key) {
+        for (int i = 0; i < KEYS.length; i++) if (KEYS[i].equals(key)) return NAMES[i];
+        return key;
+    }
+
     /**
-     * Pregunta a los siete servicios a la vez, todos con la misma prioridad (ninguno va primero):
-     * gana el primero que conteste con tiempos por palabra; si ninguno los tiene, el primero que conteste con tiempos por línea.
+     * Como BitChord: los siete servicios se preguntan a la vez, pero las respuestas se toman EN ORDEN de prioridad.
+     * Gana el primero de la lista con tiempos por palabra; si ninguno, el primero con tiempos por línea.
      */
-    static Out race(final String title, final String artist, final String album, final long durMs, Callable<Out> lrcred) {
+    static Out race(final String title, final String artist, final String album, final long durMs, Callable<Out> lrcred, List<String> order) {
         reached = false;
         ExecutorService ex = Executors.newFixedThreadPool(7);
         try {
-            java.util.concurrent.ExecutorCompletionService<Out> cs = new java.util.concurrent.ExecutorCompletionService<>(ex);
-            cs.submit(safe(lrcred));
-            cs.submit(safe(new Callable<Out>() { @Override public Out call() { return bini(title, artist, album, durMs); } }));
-            cs.submit(safe(new Callable<Out>() { @Override public Out call() { return better(title, artist, album, durMs, false); } }));
-            cs.submit(safe(new Callable<Out>() { @Override public Out call() { return better(title, artist, album, durMs, true); } }));
-            cs.submit(safe(new Callable<Out>() { @Override public Out call() { return plus(title, artist, album, durMs); } }));
-            cs.submit(safe(new Callable<Out>() { @Override public Out call() { return unison(title, artist, album, durMs); } }));
-            cs.submit(safe(new Callable<Out>() { @Override public Out call() { return kugou(title, artist, album, durMs); } }));
+            java.util.HashMap<String, Future<Out>> fs = new java.util.HashMap<>();
+            fs.put("lrcred", ex.submit(safe(lrcred)));
+            fs.put("bini", ex.submit(safe(new Callable<Out>() { @Override public Out call() { return bini(title, artist, album, durMs); } })));
+            fs.put("better", ex.submit(safe(new Callable<Out>() { @Override public Out call() { return better(title, artist, album, durMs, false); } })));
+            fs.put("portato", ex.submit(safe(new Callable<Out>() { @Override public Out call() { return better(title, artist, album, durMs, true); } })));
+            fs.put("plus", ex.submit(safe(new Callable<Out>() { @Override public Out call() { return plus(title, artist, album, durMs); } })));
+            fs.put("unison", ex.submit(safe(new Callable<Out>() { @Override public Out call() { return unison(title, artist, album, durMs); } })));
+            fs.put("kugou", ex.submit(safe(new Callable<Out>() { @Override public Out call() { return kugou(title, artist, album, durMs); } })));
             long deadline = System.currentTimeMillis() + 14000;
             Out line = null;
-            for (int k = 0; k < 7; k++) {
+            for (String k : order) {
+                Future<Out> f = fs.get(k);
+                if (f == null) continue;
                 Out o = null;
                 try {
-                    Future<Out> f = cs.poll(Math.max(1, deadline - System.currentTimeMillis()), TimeUnit.MILLISECONDS);
-                    if (f == null) break;
-                    o = f.get();
+                    o = f.get(Math.max(1, deadline - System.currentTimeMillis()), TimeUnit.MILLISECONDS);
                 } catch (Exception ignored) { }
                 if (o == null || !plausible(o, durMs)) continue;
                 if (o.word()) return o;

@@ -1980,6 +1980,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             String found = null;
             boolean net = true;
             try {
+                Prov.cur = Prov.order(this);
                 found = Online.find(title, artist, t.album, (long) t.duration);
             } catch (java.io.IOException e) {
                 net = false;
@@ -3315,6 +3316,51 @@ public class MainActivity extends Activity implements ServiceConnection {
         rv.invalidate();
     }
 
+    /** Lista de proveedores de letras con ▲ ▼ para cambiar la prioridad. */
+    void providerOrder() {
+        final ArrayList<String> o = Prov.order(this);
+        final LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(12), dp(4), dp(12), 0);
+        final Runnable[] draw = new Runnable[1];
+        draw[0] = () -> {
+            box.removeAllViews();
+            for (int i = 0; i < o.size(); i++) {
+                final int k = i;
+                LinearLayout r = new LinearLayout(this);
+                r.setGravity(Gravity.CENTER_VERTICAL);
+                r.addView(tv((i + 1) + ".", 15, C_MUT, false), new LinearLayout.LayoutParams(dp(28), WRAP));
+                r.addView(tv(Prov.nameOf(o.get(i)), 16, C_TXT, false), new LinearLayout.LayoutParams(0, WRAP, 1f));
+                ImageButton up = ib(R.drawable.ic_up, i == 0 ? 0x33FFFFFF : C_TXT);
+                up.setOnClickListener(v -> { if (k > 0) { java.util.Collections.swap(o, k, k - 1); draw[0].run(); } });
+                ImageButton dn = ib(R.drawable.ic_down, i == o.size() - 1 ? 0x33FFFFFF : C_TXT);
+                dn.setOnClickListener(v -> { if (k < o.size() - 1) { java.util.Collections.swap(o, k, k + 1); draw[0].run(); } });
+                r.addView(up, new LinearLayout.LayoutParams(dp(44), dp(44)));
+                r.addView(dn, new LinearLayout.LayoutParams(dp(44), dp(44)));
+                box.addView(r, new LinearLayout.LayoutParams(MATCH, WRAP));
+            }
+        };
+        draw[0].run();
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box);
+        new AlertDialog.Builder(this, R.style.MiDialog)
+                .setTitle("Orden de los proveedores")
+                .setView(sv)
+                .setPositiveButton("Guardar", (d, w) -> {
+                    getSharedPreferences("mimusica", MODE_PRIVATE).edit().putString("provorder", android.text.TextUtils.join(",", o)).apply();
+                    Prov.cur = new ArrayList<>(o);
+                    reopenSettings();
+                })
+                .setNeutralButton("Restablecer", (d, w) -> {
+                    getSharedPreferences("mimusica", MODE_PRIVATE).edit().remove("provorder").apply();
+                    Prov.cur = Prov.order(this);
+                    reopenSettings();
+                })
+                .setNegativeButton("Cancelar", (d, w) -> reopenSettings())
+                .setOnCancelListener(d -> reopenSettings())
+                .show();
+    }
+
     interface Flag { void on(boolean checked); }
 
     float lyrScale() {
@@ -3560,6 +3606,8 @@ public class MainActivity extends Activity implements ServiceConnection {
                             Store.setFlag(this, "letters", c);
                             if (lyr != null) renderLyrics(true);
                         }),
+                valueRow("Orden de los proveedores de letras", "Como BitChord: se miran en este orden y gana el primero con palabra por palabra",
+                        () -> providerOrder()),
                 switchRow("Letras que suben", "La palabra que suena sube un poco cuando le toca. Apagado: la letra queda quieta",
                         Store.flag(this, "rise", true), c -> {
                             Store.setFlag(this, "rise", c);
