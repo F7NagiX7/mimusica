@@ -2953,41 +2953,21 @@ public class MainActivity extends Activity implements ServiceConnection {
 
     /* Reloj de la letra (como el LyricClock de BitChord): corre solo en cada cuadro y las mediciones del reproductor
        lo corrigen poco a poco; el reproductor da la posición a saltos y así se evita que la letra avance a saltos. */
-    double clkMs;
-    long clkLastNs, clkAnchorNs;
-    int clkLastPos = Integer.MIN_VALUE;
-    double clkAnchorMs;
-    boolean clkInit;
+    LyricClock clock = new LyricClock(0);
     long lyrNowMs;
+    boolean clkRunning;
 
     long lyrTick() {
-        long ns = System.nanoTime();
+        double now = System.nanoTime() / 1e6;
         int p = svc.pos();
-        if (!clkInit || !svc.isPlaying()) {            // quieto: se muestra tal cual
-            clkMs = p;
-            clkAnchorMs = p;
-            clkAnchorNs = ns;
-            clkLastPos = p;
-            clkLastNs = ns;
-            clkInit = svc.isPlaying();
-            return (long) clkMs;
+        long disc = svc.jumps;
+        if (!svc.isPlaying()) {                         // quieto: se muestra tal cual
+            clock.hold(p, now, disc);
+            clkRunning = false;
+            return (long) clock.displayedMs;
         }
-        double dt = Math.min(100.0, (ns - clkLastNs) / 1e6);
-        clkLastNs = ns;
-        if (p != clkLastPos) {                          // medición nueva: se fecha cuando llegó
-            clkLastPos = p;
-            clkAnchorMs = p;
-            clkAnchorNs = ns;
-        }
-        double target = clkAnchorMs + (ns - clkAnchorNs) / 1e6;
-        double gap = target - clkMs;
-        if (Math.abs(gap) > 1200) {                     // salto real (buscar en la barra, siguiente canción): se va directo
-            clkMs = target;
-        } else {
-            double slew = Math.max(-0.25 * dt, Math.min(0.25 * dt, gap));   // corre hasta 25% más rápido o más lento, nunca se frena ni retrocede
-            clkMs += dt + slew;
-        }
-        return (long) clkMs;
+        if (!clkRunning) { clock.restart(); clkRunning = true; }
+        return clock.frame(now, p, Double.NaN, disc);
     }
 
     final Runnable lyrFrame = new Runnable() {

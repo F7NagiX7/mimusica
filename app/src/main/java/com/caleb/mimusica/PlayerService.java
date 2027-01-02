@@ -455,6 +455,7 @@ public class PlayerService extends Service
             mp.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
             mp.setOnCompletionListener(this);
             mp.setOnErrorListener(this);
+            jumps++;
             mp.setDataSource(this, t.uri());
             mp.prepare();
             prepared = true;
@@ -494,6 +495,7 @@ public class PlayerService extends Service
             mp.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
             mp.setOnCompletionListener(this);
             mp.setOnErrorListener(this);
+            jumps++;
             mp.setDataSource(this, q.get(i).uri());
             mp.prepare();
             prepared = true;
@@ -657,6 +659,7 @@ public class PlayerService extends Service
             mp.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
             mp.setOnCompletionListener(this);
             mp.setOnErrorListener(this);
+            jumps++;
             mp.setDataSource(this, queue.get(i).uri());
             mp.prepare();
             prepared = true;
@@ -738,7 +741,10 @@ public class PlayerService extends Service
         start(idx > 0 ? idx - 1 : queue.size() - 1);
     }
 
+    volatile int jumps;     // sube con cada salto de la canción (buscar, otra pista): el reloj de la letra lo necesita
+
     void seekTo(int ms) {
+        jumps++;
         if (mp != null && prepared) {
             try { mp.seekTo(ms); } catch (Exception ignored) { }
             savePos();
