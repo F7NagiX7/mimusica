@@ -142,7 +142,15 @@ public class MainActivity extends Activity implements ServiceConnection {
             sp[c].lin = f;
             f = f * f * (3f - 2f * f);
             sp[c].color = f <= 0f ? LYR_DIM : f >= 1f ? LYR_ON : (int) ev.evaluate(f, LYR_DIM, LYR_ON);
-            sp[c].rise = dp * 2f * f;                                                   // la letra que suena sube 2dp y se queda arriba
+            float rf = f;
+            if (held != null && held[wd[c]] > 0f) {      // con tiempos reales: la subida dura lo mismo que una nota normal, no lo que dura una nota larga
+                float dur = held[wd[c]];
+                float dl = letters ? dur / Math.max(1, wn[c]) : dur;
+                float rt = letters ? Math.max(180f, Math.min(450f, dl)) : Math.max(250f, Math.min(700f, dl));
+                rf = Math.min(1f, sp[c].lin * dl / rt);
+                rf = rf * rf * (3f - 2f * rf);
+            }
+            sp[c].rise = dp * 2f * rf;                                                  // sube 2dp cuando le toca y se queda arriba; 0 si la opción está apagada
             boolean long_ = held != null && held[wd[c]] >= 700f;                        // solo las notas largas brillan
             float env = (float) Math.sin(Math.PI * f);
             sp[c].glowR = dp * 9f;
@@ -2900,9 +2908,9 @@ public class MainActivity extends Activity implements ServiceConnection {
                 if (edgeLine == -3 || line < edgeLine) {
                     cv.drawBitmap(bmOn, 0, 0, bp);                       // ya cantada: brillante entera
                 } else if (line == edgeLine) {
-                    // la línea que se está cantando: el borde brillante avanza a ritmo constante y se difumina 30 dp por delante
-                    float feather = 30f * getResources().getDisplayMetrics().density;
-                    android.graphics.Shader g = new android.graphics.LinearGradient(pl + edgeX, 0, pl + edgeX + feather, 0, 0xFFFFFFFF, 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP);
+                    // la línea que se está cantando: el borde brillante avanza a ritmo constante; el difuminado va DETRÁS del borde, nunca ilumina lo que aún no suena
+                    float feather = 12f * getResources().getDisplayMetrics().density;
+                    android.graphics.Shader g = new android.graphics.LinearGradient(pl + edgeX - feather, 0, pl + edgeX, 0, 0xFFFFFFFF, 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP);
                     android.graphics.BitmapShader bsh = new android.graphics.BitmapShader(bmOn, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP);
                     sweep.setShader(new android.graphics.ComposeShader(bsh, g, android.graphics.PorterDuff.Mode.DST_IN));
                     cv.drawRect(rx0, top, rx1, bot, sweep);
@@ -3303,7 +3311,7 @@ public class MainActivity extends Activity implements ServiceConnection {
                 fw[k] = Math.max(0f, Math.min(1f, (p - rv.a[k]) / Math.max(0.0001f, rv.b[k] - rv.a[k])));
             }
         }
-        paintChars(rv.sp, rv.wd, rv.wi, rv.wn, fw, Store.flag(this, "letters", false), dp(1), held);
+        paintChars(rv.sp, rv.wd, rv.wi, rv.wn, fw, Store.flag(this, "letters", false), Store.flag(this, "rise", true) ? dp(1) : 0f, held);
         rv.invalidate();
     }
 
@@ -3550,6 +3558,11 @@ public class MainActivity extends Activity implements ServiceConnection {
                 switchRow("Iluminar letra por letra", "El relleno avanza letra por letra dentro de cada palabra (funciona aunque palabra por palabra esté apagado)",
                         Store.flag(this, "letters", false), c -> {
                             Store.setFlag(this, "letters", c);
+                            if (lyr != null) renderLyrics(true);
+                        }),
+                switchRow("Letras que suben", "La palabra que suena sube un poco cuando le toca. Apagado: la letra queda quieta",
+                        Store.flag(this, "rise", true), c -> {
+                            Store.setFlag(this, "rise", c);
                             if (lyr != null) renderLyrics(true);
                         }),
                 switchRow("Desenfoque", "Apágalo si tu teléfono va lento",

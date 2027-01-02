@@ -542,27 +542,99 @@ final class Prov {
         return durMs <= 0 || o.lastMs <= 0 || o.lastMs <= durMs + 6000;
     }
 
+    /** KuGou (como en BitChord): busca la canción por nombre, pide candidatos de letra por su huella y baja el LRC por líneas. */
+    static Out kugou(String title, String artist, String album, long durMs) {
+        try {
+            String kw = strip(title) + " - " + strip(artist) + (album != null && !album.isEmpty() ? " " + album : "");
+            int secs = (int) (durMs / 1000);
+            String body = get("https://mobileservice.kugou.com/api/v3/search/song?version=9108&plat=0&pagesize=8&showtype=0&keyword=" + enc(kw));
+            String id = null, key = null;
+            if (body != null) {
+                JSONArray info = new JSONObject(body).optJSONObject("data") == null ? null : new JSONObject(body).getJSONObject("data").optJSONArray("info");
+                ArrayList<JSONObject> c = new ArrayList<>();
+                for (int i = 0; info != null && i < info.length(); i++) {
+                    JSONObject o = info.optJSONObject(i);
+                    if (o != null && (secs <= 0 || Math.abs(o.optInt("duration", -1) - secs) <= 8)) c.add(o);
+                }
+                final int fs = secs;
+                java.util.Collections.sort(c, new java.util.Comparator<JSONObject>() {
+                    @Override public int compare(JSONObject x, JSONObject y) {
+                        return Integer.compare(Math.abs(x.optInt("duration") - fs), Math.abs(y.optInt("duration") - fs));
+                    }
+                });
+                for (JSONObject o : c) {
+                    String lb = get("https://lyrics.kugou.com/search?ver=1&man=yes&client=pc&hash=" + enc(o.optString("hash")));
+                    JSONArray cs = lb == null ? null : new JSONObject(lb).optJSONArray("candidates");
+                    if (cs != null && cs.length() > 0) { id = cs.getJSONObject(0).optString("id"); key = cs.getJSONObject(0).optString("accesskey"); break; }
+                }
+            }
+            if (id == null) {
+                String lb = get("https://lyrics.kugou.com/search?ver=1&man=yes&client=pc&keyword=" + enc(kw) + (secs > 0 ? "&duration=" + (secs * 1000L) : ""));
+                JSONArray cs = lb == null ? null : new JSONObject(lb).optJSONArray("candidates");
+                if (cs == null || cs.length() == 0) return null;
+                id = cs.getJSONObject(0).optString("id");
+                key = cs.getJSONObject(0).optString("accesskey");
+            }
+            String dl = get("https://lyrics.kugou.com/download?fmt=lrc&charset=utf8&client=pc&ver=1&id=" + enc(id) + "&accesskey=" + enc(key));
+            if (dl == null) return null;
+            String content = new JSONObject(dl).optString("content", "");
+            if (content.isEmpty()) return null;
+            String lrc = new String(android.util.Base64.decode(content, android.util.Base64.DEFAULT), "UTF-8");
+            lrc = stripCredits(lrc.replace("\r", ""));
+            if (lrc.isEmpty() || lrc.contains("纯音乐")) return null;      // "música pura, disfrútala": no es letra
+            return parseLineLrc(lrc, "KuGou");
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String strip(String s) {
+        String r = s.replaceAll("[(（].*?[)）]", "").trim();
+        return r.isEmpty() ? s : r;
+    }
+
+    private static final Pattern K_STAMPED = Pattern.compile("^\\[\\d{2}:\\d{2}\\.\\d{2,3}\\].*$");
+    private static final Pattern K_CREDIT = Pattern.compile("^.+\\][^\\[]+[:：].+$");
+
+    /** KuGou abre y cierra con líneas de créditos (compositor, letrista…) con tiempo real: se cortan como hace BitChord. */
+    private static String stripCredits(String lrc) {
+        ArrayList<String> l = new ArrayList<>();
+        for (String x : lrc.split("\n")) if (K_STAMPED.matcher(x).matches()) l.add(x);
+        if (l.isEmpty()) return "";
+        int headLimit = Math.min(30, l.size() - 1), headCut = 0;
+        for (int i = headLimit; i >= 0; i--) if (K_CREDIT.matcher(l.get(i)).matches()) { headCut = i + 1; break; }
+        ArrayList<String> body = new ArrayList<>(l.subList(headCut, l.size()));
+        int tailLimit = Math.min(30, body.size() - 1), tailCut = 0;
+        for (int i = 0; i <= tailLimit; i++) if (K_CREDIT.matcher(body.get(body.size() - 1 - i)).matches()) { tailCut = i + 1; break; }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < body.size() - tailCut; i++) sb.append(body.get(i)).append('\n');
+        return sb.toString();
+    }
+
     /**
-     * Pregunta a los seis servicios a la vez y elige como Bit Chord: el primero de la lista con tiempos por palabra;
-     * si ninguno, el primero con tiempos por línea. null si ninguno tiene nada.
+     * Pregunta a los siete servicios a la vez, todos con la misma prioridad (ninguno va primero):
+     * gana el primero que conteste con tiempos por palabra; si ninguno los tiene, el primero que conteste con tiempos por línea.
      */
     static Out race(final String title, final String artist, final String album, final long durMs, Callable<Out> lrcred) {
         reached = false;
-        ExecutorService ex = Executors.newFixedThreadPool(6);
+        ExecutorService ex = Executors.newFixedThreadPool(7);
         try {
-            ArrayList<Future<Out>> fs = new ArrayList<>();
-            fs.add(ex.submit(safe(lrcred)));
-            fs.add(ex.submit(safe(new Callable<Out>() { @Override public Out call() { return bini(title, artist, album, durMs); } })));
-            fs.add(ex.submit(safe(new Callable<Out>() { @Override public Out call() { return better(title, artist, album, durMs, false); } })));
-            fs.add(ex.submit(safe(new Callable<Out>() { @Override public Out call() { return better(title, artist, album, durMs, true); } })));
-            fs.add(ex.submit(safe(new Callable<Out>() { @Override public Out call() { return plus(title, artist, album, durMs); } })));
-            fs.add(ex.submit(safe(new Callable<Out>() { @Override public Out call() { return unison(title, artist, album, durMs); } })));
+            java.util.concurrent.ExecutorCompletionService<Out> cs = new java.util.concurrent.ExecutorCompletionService<>(ex);
+            cs.submit(safe(lrcred));
+            cs.submit(safe(new Callable<Out>() { @Override public Out call() { return bini(title, artist, album, durMs); } }));
+            cs.submit(safe(new Callable<Out>() { @Override public Out call() { return better(title, artist, album, durMs, false); } }));
+            cs.submit(safe(new Callable<Out>() { @Override public Out call() { return better(title, artist, album, durMs, true); } }));
+            cs.submit(safe(new Callable<Out>() { @Override public Out call() { return plus(title, artist, album, durMs); } }));
+            cs.submit(safe(new Callable<Out>() { @Override public Out call() { return unison(title, artist, album, durMs); } }));
+            cs.submit(safe(new Callable<Out>() { @Override public Out call() { return kugou(title, artist, album, durMs); } }));
             long deadline = System.currentTimeMillis() + 14000;
             Out line = null;
-            for (Future<Out> f : fs) {
+            for (int k = 0; k < 7; k++) {
                 Out o = null;
                 try {
-                    o = f.get(Math.max(1, deadline - System.currentTimeMillis()), TimeUnit.MILLISECONDS);
+                    Future<Out> f = cs.poll(Math.max(1, deadline - System.currentTimeMillis()), TimeUnit.MILLISECONDS);
+                    if (f == null) break;
+                    o = f.get();
                 } catch (Exception ignored) { }
                 if (o == null || !plausible(o, durMs)) continue;
                 if (o.word()) return o;
