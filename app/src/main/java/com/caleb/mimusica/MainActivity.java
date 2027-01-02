@@ -2950,6 +2950,20 @@ public class MainActivity extends Activity implements ServiceConnection {
             super(c);
         }
 
+        /** Cuánto está abierta la fila: crece en 400 ms y se cierra en 350 ms; sin silencio no ocupa nada (como BitChord). */
+        float open() {
+            if (p < 0f) return 0f;
+            return Math.max(0f, Math.min(1f, Math.min(p * span / 400f, (1f - p) * span / 350f)));
+        }
+
+        @Override
+        protected void onMeasure(int w, int h) {
+            float d = getResources().getDisplayMetrics().density;
+            float o = open();
+            o = o * o * (3f - 2f * o);
+            setMeasuredDimension(MeasureSpec.getSize(w), Math.round(o * 56f * d));
+        }
+
         @Override
         protected void onDraw(android.graphics.Canvas cv) {
             if (p < 0f) return;
@@ -2988,7 +3002,14 @@ public class MainActivity extends Activity implements ServiceConnection {
             Dots d = dots[i];
             if (d == null) continue;
             float np = now < dotFrom[i] || now >= dotTo[i] ? -1f : (now - dotFrom[i]) / (float) Math.max(1, dotTo[i] - dotFrom[i]);
-            if (np != d.p) { d.p = np; d.invalidate(); }
+            if (np != d.p) {
+                int h0 = d.getMeasuredHeight();
+                d.p = np;
+                d.invalidate();
+                float o = d.open();
+                o = o * o * (3f - 2f * o);
+                if (Math.round(o * 56f * getResources().getDisplayMetrics().density) != h0) d.requestLayout();
+            }
         }
     }
 
@@ -3110,7 +3131,7 @@ public class MainActivity extends Activity implements ServiceConnection {
                     dots[i] = dv;
                     dotFrom[i] = prevEnd;
                     dotTo[i] = lyr.times[i];
-                    lyrLines.addView(dv, new LinearLayout.LayoutParams(MATCH, dp(34)));
+                    lyrLines.addView(dv, new LinearLayout.LayoutParams(MATCH, WRAP));
                 }
             } else if (sync && isNoteMark(lyr.lines[i])) {      // una línea que es solo ♪ es un silencio: se cuenta con puntos
                 Dots dv = new Dots(this);
@@ -3119,7 +3140,7 @@ public class MainActivity extends Activity implements ServiceConnection {
                 dotTo[i] = i + 1 < n ? lyr.times[i + 1] : lyr.times[i] + 8000;
                 dv.span = dotTo[i] - dotFrom[i];
                 dots[i] = dv;
-                lyrLines.addView(dv, new LinearLayout.LayoutParams(MATCH, dp(34)));
+                lyrLines.addView(dv, new LinearLayout.LayoutParams(MATCH, WRAP));
             }
             LyrLine v = new LyrLine(this);
             v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 28 * lyrScale());
