@@ -1536,7 +1536,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         if (!ls) tr.setMinimumHeight(dp(60));        // BitChord: cabecera de 60 dp con título y artista centrados
         body.addView(tr, new LinearLayout.LayoutParams(MATCH, WRAP));
         final View spA = new View(this), spB = new View(this), spC = new View(this);   // huecos que se reparten como en BitChord (ver abajo)
-        body.addView(spA, new LinearLayout.LayoutParams(MATCH, 0, ls ? 0.8f : 1f));
+        body.addView(spA, new LinearLayout.LayoutParams(MATCH, 0, ls ? 0.8f : 1f));   // vertical: este hueco se estira o se encoge; B y C crecen un poco (pesos) y nunca empujan los botones de abajo fuera de la pantalla
 
         /* una línea de la letra: al tocarla se abre la letra grande */
         lyricsCard = new LinearLayout(this);
@@ -1582,7 +1582,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         LinearLayout.LayoutParams tmp = new LinearLayout.LayoutParams(MATCH, WRAP);
         if (!ls) tmp.topMargin = -dp(3);
         if (!ls) body.addView(times, tmp);
-        body.addView(spB, ls ? new LinearLayout.LayoutParams(MATCH, 0, 1.2f) : new LinearLayout.LayoutParams(MATCH, dp(32)));
+        body.addView(spB, ls ? new LinearLayout.LayoutParams(MATCH, 0, 1.2f) : new LinearLayout.LayoutParams(MATCH, dp(8), 0.2f));
 
         /* controles grandes, sin fondo */
         LinearLayout ctl = new LinearLayout(this);
@@ -1602,8 +1602,8 @@ public class MainActivity extends Activity implements ServiceConnection {
         cpp.topMargin = dp(8);
         if (!ls) { cpp.leftMargin = -dp(10); cpp.rightMargin = -dp(10); }   // en BitChord los botones de transporte llegan más a los lados
         body.addView(ctl, cpp);
-        body.addView(spC, ls ? new LinearLayout.LayoutParams(MATCH, 0, 1.0f) : new LinearLayout.LayoutParams(MATCH, dp(31)));
-        if (!ls) body.addOnLayoutChangeListener((v, l, t, rr, b, ol, ot, orr, ob) -> {
+        body.addView(spC, ls ? new LinearLayout.LayoutParams(MATCH, 0, 1.0f) : new LinearLayout.LayoutParams(MATCH, dp(7), 0.2f));
+        if (false) body.addOnLayoutChangeListener((v, l, t, rr, b, ol, ot, orr, ob) -> {
             /* Como BitChord: lo que sobra de alto se da primero a los dos huecos alrededor de los controles (hasta 48 dp en total,
                mitad arriba y mitad abajo); el resto queda entre el título y la letra (donde BitChord agranda la portada). */
             int inner = body.getHeight() - body.getPaddingTop() - body.getPaddingBottom();
