@@ -1675,17 +1675,20 @@ public class MainActivity extends Activity implements ServiceConnection {
             bot.addView(lyBtn, new LinearLayout.LayoutParams(0, dp(48), 1f));
             outBtn = ib(R.drawable.ic_out_phone, 0xCCFFFFFF);
             outBtn.setOnClickListener(v -> showOutput());
-            bot.addView(outBtn, new LinearLayout.LayoutParams(0, dp(48), 1f));
+            outTxt = one(tv("Este teléfono", 11, 0xE6FFFFFF, false));     // el nombre de la salida va justo debajo del icono, así siempre se ve
+            outTxt.setGravity(Gravity.CENTER);
+            outTxt.setOnClickListener(v -> showOutput());
+            LinearLayout oc = new LinearLayout(this);
+            oc.setOrientation(LinearLayout.VERTICAL);
+            oc.setGravity(Gravity.CENTER_HORIZONTAL);
+            oc.addView(outBtn, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            oc.addView(outTxt, new LinearLayout.LayoutParams(MATCH, WRAP));
+            bot.setGravity(Gravity.TOP);
+            bot.addView(oc, new LinearLayout.LayoutParams(0, WRAP, 1f));
             bot.addView(pHeart, new LinearLayout.LayoutParams(0, dp(48), 1f));
             LinearLayout.LayoutParams botp = new LinearLayout.LayoutParams(MATCH, WRAP);
             botp.topMargin = dp(6);
             body.addView(bot, botp);
-            outTxt = tv("Este teléfono", 12, 0xE6FFFFFF, false);
-            outTxt.setGravity(Gravity.CENTER);
-            outTxt.setOnClickListener(v -> showOutput());
-            LinearLayout.LayoutParams otp = new LinearLayout.LayoutParams(MATCH, WRAP);
-            otp.topMargin = dp(14);
-            body.addView(outTxt, otp);
         } else {                           // como Apple Music: aleatorio y repetir a los lados de los controles, corazón junto a «más»
             GradientDrawable hb = new GradientDrawable();
             hb.setShape(GradientDrawable.OVAL);
