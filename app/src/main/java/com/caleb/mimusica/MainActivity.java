@@ -1741,7 +1741,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         ncd.leftMargin = dp(24);
         ncd.rightMargin = dp(24);
         ncd.topMargin = dp(8);
-        if (ls) nextCard.setVisibility(View.GONE); else col.addView(nextCard, ncd);
+        nextCard.setVisibility(View.GONE);      // «A continuación» se quitó a pedido (la tarjeta ya no se añade a la pantalla)
 
         landArtTarget = 1f;
         meshBd = null;
@@ -1753,12 +1753,6 @@ public class MainActivity extends Activity implements ServiceConnection {
             bh.setStyle(Store.flag(this, "bggrad", false) ? com.caleb.mimusica.nowplaying.BackdropKt.STYLE_GRADIENT : com.caleb.mimusica.nowplaying.BackdropKt.STYLE_MESH);
             if (pMore != null && ls) pMore.setBackground(bh.glass(1000f, dp(1), 0));       // vertical: solo los tres puntos, sin círculo
             if (ls && pHeart != null) pHeart.setBackground(bh.glass(1000f, dp(1), 0));
-            if (!ls) {                                   // vidrio esmerilado real + un tinte del color de la portada
-                nextTint = new GradientDrawable();
-                nextTint.setCornerRadius(dp(22));
-                nextTint.setColor((acc & 0xFFFFFF) | 0x4D000000);
-                nextCard.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{bh.glass(dp(22), dp(1), 84), nextTint}));
-            }
             bh.onReady = () -> { if (meshBd == bh) { Bitmap pv = bh.preview(seamFrac()); tintBars(pv); navTint(pv); } };
             FrameLayout wrap = new FrameLayout(this);
             wrap.addView(bh.getView(), new FrameLayout.LayoutParams(MATCH, MATCH));
