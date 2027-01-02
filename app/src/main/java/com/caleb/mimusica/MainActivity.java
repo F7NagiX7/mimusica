@@ -1946,7 +1946,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         FrameLayout box = new FrameLayout(this);
         box.setPadding(dp(20), dp(8), dp(20), 0);
         box.addView(e, new FrameLayout.LayoutParams(MATCH, WRAP));
-        new android.app.AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, R.style.MiDialog)
                 .setTitle("Editar letra")
                 .setView(box)
                 .setPositiveButton("Guardar", (d, w) -> {
@@ -2027,7 +2027,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         box.setPadding(dp(20), dp(8), dp(20), 0);
         box.addView(et);
         box.addView(ea);
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, R.style.MiDialog)
                 .setTitle("No la encontré")
                 .setMessage("Revisa cómo está escrito el título y el artista. Puedes cambiarlos y volver a buscar.")
                 .setView(box)
@@ -2370,7 +2370,7 @@ public class MainActivity extends Activity implements ServiceConnection {
                 + (size.isEmpty() ? "" : "\nTamaño: " + size)
                 + "\nCarpeta: " + folderLabel(t.folder)
                 + (path.isEmpty() ? "" : "\nRuta: " + path);
-        new AlertDialog.Builder(this).setTitle("Información de canción").setMessage(msg)
+        new AlertDialog.Builder(this, R.style.MiDialog).setTitle("Información de canción").setMessage(msg)
                 .setPositiveButton("Cerrar", null).show();
     }
 
@@ -2444,7 +2444,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             }).start();
         });
         box.addView(bg);
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, R.style.MiDialog)
                 .setTitle("Editar etiquetas")
                 .setView(box)
                 .setPositiveButton("Guardar", (d, w) -> {
@@ -2470,7 +2470,7 @@ public class MainActivity extends Activity implements ServiceConnection {
     }
 
     void confirmDelete(final Track t) {
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, R.style.MiDialog)
                 .setTitle("Eliminar permanentemente")
                 .setMessage("«" + t.title + "» se borrará de tu teléfono y no se puede deshacer.")
                 .setPositiveButton("Eliminar", (d, w) -> startDelete(t))
@@ -3398,7 +3398,7 @@ public class MainActivity extends Activity implements ServiceConnection {
     }
 
     void choice(String title, String[] names, int cur, final Flag2 pick) {
-        new android.app.AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, R.style.MiDialog)
                 .setTitle(title)
                 .setSingleChoiceItems(names, cur, (dg, w) -> {
                     pick.on(w);
@@ -3435,7 +3435,7 @@ public class MainActivity extends Activity implements ServiceConnection {
 
         TextView clr = tv("Borrar", 14, C_MUT, false);
         clr.setPadding(dp(14), dp(10), dp(8), dp(10));
-        clr.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
+        clr.setOnClickListener(v -> new AlertDialog.Builder(this, R.style.MiDialog)
                 .setTitle("¿Borrar las estadísticas?")
                 .setMessage("Se pierde el historial de escucha. Tus canciones y letras no se tocan.")
                 .setPositiveButton("Borrar", (dg, w) -> {
@@ -3647,7 +3647,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         fill(c6,
                 valueRow("Restablecer ajustes", "Vuelve todo a como venía (no borra tus canciones ni letras)", () -> {
                     d.dismiss();
-                    new android.app.AlertDialog.Builder(this)
+                    new AlertDialog.Builder(this, R.style.MiDialog)
                             .setTitle("¿Restablecer los ajustes?")
                             .setPositiveButton("Restablecer", (dg, w) -> {
                                 Store.resetSettings(this);
@@ -3678,7 +3678,7 @@ public class MainActivity extends Activity implements ServiceConnection {
     void sleepDialog() {
         final int[] mins = {0, 15, 30, 45, 60, 90};
         String[] names = {"Apagado", "15 minutos", "30 minutos", "45 minutos", "1 hora", "1 hora 30 min"};
-        new android.app.AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, R.style.MiDialog)
                 .setTitle("Temporizador para dormir")
                 .setItems(names, (dg, w) -> {
                     if (svc != null) svc.setSleep(mins[w]);
@@ -3754,7 +3754,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         if (file != null) {
             r.setOnLongClickListener(v -> {
                 d.dismiss();
-                new android.app.AlertDialog.Builder(this)
+                new AlertDialog.Builder(this, R.style.MiDialog)
                         .setTitle("¿Borrar \"" + label + "\"?")
                         .setPositiveButton("Borrar", (dg, w) -> {
                             boolean was = on;
@@ -3954,7 +3954,7 @@ public class MainActivity extends Activity implements ServiceConnection {
                 tv.setPadding(dp(18), dp(10), dp(18), dp(4));
                 ScrollView sv = new ScrollView(this);
                 sv.addView(tv);
-                new android.app.AlertDialog.Builder(this).setTitle("Diagnóstico de carátula").setView(sv).setPositiveButton("Cerrar", null).show();
+                new AlertDialog.Builder(this, R.style.MiDialog).setTitle("Diagnóstico de carátula").setView(sv).setPositiveButton("Cerrar", null).show();
             });
         }).start();
     }
@@ -4214,7 +4214,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             labels[i] = folderLabel(paths.get(i)) + "  (" + folderCount.get(paths.get(i)) + ")";
             checked[i] = on.get(paths.get(i));
         }
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, R.style.MiDialog)
                 .setTitle("¿Qué carpetas son tu música?")
                 .setMultiChoiceItems(labels, checked, (d, which, isChecked) -> checked[which] = isChecked)
                 .setPositiveButton("Aplicar", (d, w) -> {
@@ -4902,7 +4902,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         FrameLayout box = new FrameLayout(this);
         box.setPadding(dp(20), dp(8), dp(20), 0);
         box.addView(e, new FrameLayout.LayoutParams(MATCH, WRAP));
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, R.style.MiDialog)
                 .setTitle("Nueva playlist")
                 .setView(box)
                 .setPositiveButton("Crear", (d, w) -> {
@@ -4928,7 +4928,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         String[] names = new String[l.size() + 1];
         names[0] = "＋ Nueva playlist";
         for (int i = 0; i < l.size(); i++) names[i + 1] = l.get(i).name;
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, R.style.MiDialog)
                 .setTitle("Agregar a playlist")
                 .setItems(names, (d, i) -> {
                     if (i == 0) {
@@ -5003,7 +5003,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         box.setPadding(dp(16), dp(8), dp(16), 0);
         box.addView(e, new LinearLayout.LayoutParams(MATCH, WRAP));
         box.addView(lv, new LinearLayout.LayoutParams(MATCH, (int) (getResources().getDisplayMetrics().heightPixels * 0.5f)));
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, R.style.MiDialog)
                 .setTitle("Agregar canciones")
                 .setView(box)
                 .setPositiveButton("Agregar", (d, w) -> {
@@ -5026,7 +5026,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         FrameLayout box = new FrameLayout(this);
         box.setPadding(dp(20), dp(8), dp(20), 0);
         box.addView(e, new FrameLayout.LayoutParams(MATCH, WRAP));
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, R.style.MiDialog)
                 .setTitle("Cambiar nombre")
                 .setView(box)
                 .setPositiveButton("Guardar", (d, w) -> {
@@ -5044,7 +5044,7 @@ public class MainActivity extends Activity implements ServiceConnection {
     void deletePlaylist(final long id) {
         final Playlists.P p = Playlists.get(this, id);
         if (p == null) return;
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, R.style.MiDialog)
                 .setTitle("Eliminar playlist")
                 .setMessage("«" + p.name + "» se borrará. Tus canciones NO se borran.")
                 .setPositiveButton("Eliminar", (d, w) -> {
