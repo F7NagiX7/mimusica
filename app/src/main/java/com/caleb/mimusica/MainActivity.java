@@ -1478,7 +1478,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         if (ls) body.setPadding((paneW - landCover()) / 2, dp(4), (paneW - landCover()) / 2, dp(6));
         else body.setPadding(dp(30), dp(4), dp(30), dp(25));   // BitChord: margen lateral de 30 dp
         col.addView(body, new LinearLayout.LayoutParams(MATCH, WRAP));
-        player.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> {
+        if (ls) player.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> {
             int h = (b - t) - (ls ? player.getPaddingTop() + player.getPaddingBottom() : heroH);
             LinearLayout.LayoutParams blp = (LinearLayout.LayoutParams) body.getLayoutParams();
             if (h > dp(200) && blp.height != h) {
@@ -1603,32 +1603,42 @@ public class MainActivity extends Activity implements ServiceConnection {
         if (!ls) { cpp.leftMargin = -dp(10); cpp.rightMargin = -dp(10); }   // en BitChord los botones de transporte llegan más a los lados
         body.addView(ctl, cpp);
         body.addView(spC, ls ? new LinearLayout.LayoutParams(MATCH, 0, 1.0f) : new LinearLayout.LayoutParams(MATCH, dp(7), 0.2f));
-        if (false) body.addOnLayoutChangeListener((v, l, t, rr, b, ol, ot, orr, ob) -> {
-            /* Como BitChord: lo que sobra de alto se da primero a los dos huecos alrededor de los controles (hasta 48 dp en total,
-               mitad arriba y mitad abajo); el resto queda entre el título y la letra (donde BitChord agranda la portada). */
-            int inner = body.getHeight() - body.getPaddingTop() - body.getPaddingBottom();
-            if (inner <= 0) return;
-            int fixed = 0;
-            for (int i = 0; i < body.getChildCount(); i++) {
-                View c = body.getChildAt(i);
-                if (c == spA || c == spB || c == spC || c.getVisibility() == View.GONE) continue;
-                LinearLayout.LayoutParams clp = (LinearLayout.LayoutParams) c.getLayoutParams();
-                fixed += c.getHeight() + clp.topMargin + clp.bottomMargin;
-            }
-            int total = inner - fixed;                                     // alto elástico: A + B + C
-            int bBase = dp(8), cBase = dp(7), aMin = dp(20);
-            int spread = Math.max(0, Math.min(dp(48), total - aMin - bBase - cBase));
-            spread -= spread % 2;
-            int hb = bBase + spread / 2, hc = cBase + spread / 2, ha = Math.max(0, total - hb - hc);
-            int[] hs = {ha, hb, hc};
+        /* Como BitChord: los controles de abajo tienen su altura real y la portada ocupa lo que sobra (en BitChord la portada va con «weight»).
+           Si sobra más que la portada máxima, el resto se reparte entre los huecos alrededor de los controles (hasta 48 dp) y el hueco de arriba. */
+        if (!ls) player.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> {
+            int H = b - t, W = r - l;
+            if (H <= dp(300) || W <= 0) return;
+            int aMin = dp(20), bBase = dp(8), cBase = dp(7);
+            int[] mins = {aMin, bBase, cBase};
             View[] vs = {spA, spB, spC};
             for (int i = 0; i < 3; i++) {
                 LinearLayout.LayoutParams q = (LinearLayout.LayoutParams) vs[i].getLayoutParams();
-                if (q.height != hs[i] || q.weight != 0f) {
-                    q.weight = 0f;
-                    q.height = hs[i];
-                    vs[i].setLayoutParams(q);
-                }
+                q.weight = 0f;
+                q.height = mins[i];
+            }
+            LinearLayout.LayoutParams blp = (LinearLayout.LayoutParams) body.getLayoutParams();
+            int keep = blp.height;
+            blp.height = WRAP;
+            body.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            int nat = body.getMeasuredHeight();
+            int avail = H - nat;
+            int heroMin = (int) (H * 0.3f);
+            int hh = Math.max(heroMin, Math.min(heroH, avail));
+            int left = Math.max(0, avail - hh);                    // sobra solo cuando la portada ya llegó a su tamaño máximo
+            int spread = Math.min(dp(48), left);
+            spread -= spread % 2;
+            int[] hs = {aMin + (left - spread), bBase + spread / 2, cBase + spread / 2};
+            for (int i = 0; i < 3; i++) ((LinearLayout.LayoutParams) vs[i].getLayoutParams()).height = hs[i];
+            blp.height = H - hh;
+            LinearLayout.LayoutParams hlp = (LinearLayout.LayoutParams) hero.getLayoutParams();
+            boolean ch = keep != blp.height || hlp.height != hh;
+            hlp.height = hh;
+            if (ch) {
+                heroPx = hh;
+                hero.setLayoutParams(hlp);
+                body.setLayoutParams(blp);
+                for (View x : vs) x.setLayoutParams(x.getLayoutParams());
+                if (meshBd != null) meshBd.setSeam(hh);
             }
         });
 
