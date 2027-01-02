@@ -212,6 +212,7 @@ public class SelfTestActivity extends Activity {
                 final android.os.Handler hh = new android.os.Handler(android.os.Looper.getMainLooper());
                 for (int q = 0; q < n; q++) {
                     float t = Math.max(0f, Math.min(1f, 0.5f * nw - v.wd[q]));
+                    v.sp[q].lin = t;
                     t = t * t * (3f - 2f * t);
                     v.sp[q].rise = getResources().getDisplayMetrics().density * 2f * t;
                     v.sp[q].color = t >= 1f ? 0xFFFFFFFF : ((int) (0x66 + (0xFF - 0x66) * t) << 24) | 0xFFFFFF;
@@ -228,6 +229,7 @@ public class SelfTestActivity extends Activity {
             float p = st[1] / (float) FR;
             for (int i = 0; i < n; i++) {
                 float t = Math.max(0f, Math.min(1f, p * nw - v.wd[i]));
+                v.sp[i].lin = t;
                 t = t * t * (3f - 2f * t);
                 v.sp[i].rise = getResources().getDisplayMetrics().density * 2f * t;
                 v.sp[i].color = t >= 1f ? 0xFFFFFFFF : 0x66FFFFFF;

@@ -110,6 +110,7 @@ public class MainActivity extends Activity implements ServiceConnection {
     static final class LineSpan extends android.text.style.CharacterStyle {
         int color;
         float mul = 1f;            // multiplicador de opacidad (para mezclar dos posiciones de píxel sin capas)
+        float lin;                 // avance lineal de la palabra/letra (0..1), sin suavizar: el barrido avanza a ritmo constante como en BitChord
         float rise, glow, glowR = 12f;          // px que sube la letra, intensidad del brillo (0..1) y su radio (fijo: cambiarlo cada cuadro se traba)
 
         LineSpan(int c) {
@@ -137,6 +138,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         for (int c = 0; c < sp.length; c++) {
             float f = letters ? fw[wd[c]] * wn[c] - wi[c] : fw[wd[c]];
             f = Math.max(0f, Math.min(1f, f));
+            sp[c].lin = f;
             f = f * f * (3f - 2f * f);
             sp[c].color = f <= 0f ? LYR_DIM : f >= 1f ? LYR_ON : (int) ev.evaluate(f, LYR_DIM, LYR_ON);
             sp[c].rise = dp * 2f * f;                                                   // la letra que suena sube 2dp y se queda arriba
@@ -2797,6 +2799,37 @@ public class MainActivity extends Activity implements ServiceConnection {
             }
         }
 
+        final android.graphics.Paint sweep = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        int edgeLine = -2;      // -2 = nada cantado, -3 = todo cantado, si no, la línea visual donde está el borde
+        float edgeX;
+
+        /** Dónde está el borde del barrido: dentro de la palabra (o letra) que se está cantando, a ritmo constante. */
+        void computeEdge(android.text.Layout lay) {
+            int n = sp.length, len = getText().length();
+            int i = 0;
+            while (i < n && sp[i].lin >= 0.999f) i++;
+            if (i >= n) { edgeLine = -3; return; }
+            if (i == 0 && sp[0].lin <= 0.001f) { edgeLine = -2; return; }
+            if (sp[i].lin > 0.001f) {
+                int j = i;
+                while (j + 1 < n && Math.abs(sp[j + 1].lin - sp[i].lin) < 0.0005f) j++;     // palabra entera (o una letra)
+                int line = lay.getLineForOffset(cs[i]);
+                float x0 = lay.getPrimaryHorizontal(cs[i]);
+                float x1 = endX(lay, j, len);
+                edgeLine = line;
+                edgeX = x0 + (x1 - x0) * sp[i].lin;
+            } else {
+                edgeLine = lay.getLineForOffset(cs[i - 1]);                                   // entre palabras: el borde espera al final de la última cantada
+                edgeX = endX(lay, i - 1, len);
+            }
+        }
+
+        float endX(android.text.Layout lay, int c, int len) {
+            int off = cs[c] + 1, line = lay.getLineForOffset(cs[c]);
+            if (off >= len || lay.getLineForOffset(off) != line) return lay.getLineRight(line);
+            return lay.getPrimaryHorizontal(off);
+        }
+
         float fOf(int c) {
             int al = (sp[c].color >>> 24) & 0xFF;
             return Math.max(0f, Math.min(1f, (al - 0x66) / (float) (0xFF - 0x66)));
@@ -2805,6 +2838,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         void drawCached(android.graphics.Canvas cv, android.text.Layout lay) {
             float px = 0f, pt = 0f;      // las imágenes ya incluyen el relleno: se miden en coordenadas de la vista
             float pl = getCompoundPaddingLeft(), ptop = getExtendedPaddingTop();
+            computeEdge(lay);
             int c = 0;
             while (c < sp.length) {
                 int line = lay.getLineForOffset(cs[c]);
@@ -2818,21 +2852,15 @@ public class MainActivity extends Activity implements ServiceConnection {
                 cv.translate(0, -r);                       // las imágenes se mueven con desplazamiento fraccionario sin saltos
                 cv.clipRect(rx0, top, rx1, bot);
                 cv.drawBitmap(bmDim, 0, 0, bp);
-                int i = c;
-                while (i < e) {
-                    float f = fOf(i);
-                    if (f <= 0.003f) { i++; continue; }
-                    int j = i + 1;
-                    boolean full = f >= 0.997f;
-                    while (j < e && (full ? fOf(j) >= 0.997f : Math.abs(fOf(j) - f) < 0.004f)) j++;
-                    float sx0 = i == c ? rx0 : pl + lay.getPrimaryHorizontal(cs[i]);
-                    float sx1 = j >= e ? rx1 : pl + lay.getPrimaryHorizontal(cs[j]);
-                    cv.save();
-                    cv.clipRect(sx0, top, sx1, bot);
-                    bp.setAlpha(full ? 255 : (int) (255 * f));
-                    cv.drawBitmap(bmOn, 0, 0, bp);
-                    cv.restore();
-                    i = j;
+                if (edgeLine == -3 || line < edgeLine) {
+                    cv.drawBitmap(bmOn, 0, 0, bp);                       // ya cantada: brillante entera
+                } else if (line == edgeLine) {
+                    // la línea que se está cantando: el borde brillante avanza a ritmo constante y se difumina 30 dp por delante
+                    float feather = 30f * getResources().getDisplayMetrics().density;
+                    android.graphics.Shader g = new android.graphics.LinearGradient(pl + edgeX, 0, pl + edgeX + feather, 0, 0xFFFFFFFF, 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP);
+                    android.graphics.BitmapShader bsh = new android.graphics.BitmapShader(bmOn, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP);
+                    sweep.setShader(new android.graphics.ComposeShader(bsh, g, android.graphics.PorterDuff.Mode.DST_IN));
+                    cv.drawRect(rx0, top, rx1, bot, sweep);
                 }
                 bp.setAlpha(255);
                 cv.restore();
@@ -3156,7 +3184,7 @@ public class MainActivity extends Activity implements ServiceConnection {
             lineTargets(idx, al, sc, bl);
             for (int i = 0; i < n; i++) applyLine(i, al[i], sc[i], bl[i]);
             if (sync && idx >= 0 && idx < n) {
-                for (LineSpan s : lines[idx].sp) { s.color = LYR_DIM; s.rise = 0f; s.glow = 0f; }
+                for (LineSpan s : lines[idx].sp) { s.color = LYR_DIM; s.lin = 0f; s.rise = 0f; s.glow = 0f; }
                 lyrLines.post(() -> lyrScroll.scrollTo(0, scrollFor(idx)));
             } else {
                 lyrScroll.scrollTo(0, 0);
@@ -3167,8 +3195,8 @@ public class MainActivity extends Activity implements ServiceConnection {
         final int n = lines.length, old = fullIdx;
         fullIdx = idx;
         if (lyrTrans != null) lyrTrans.cancel();
-        if (old >= 0 && old < n) for (LineSpan s : lines[old].sp) { s.color = LYR_ON; s.glow = 0f; s.rise = dp(2); }   // la que acaba queda completa
-        if (idx >= 0 && idx < n) for (LineSpan s : lines[idx].sp) { s.color = LYR_DIM; s.rise = 0f; s.glow = 0f; }  // la nueva empieza apagada
+        if (old >= 0 && old < n) for (LineSpan s : lines[old].sp) { s.color = LYR_ON; s.lin = 1f; s.glow = 0f; s.rise = dp(2); }   // la que acaba queda completa
+        if (idx >= 0 && idx < n) for (LineSpan s : lines[idx].sp) { s.color = LYR_DIM; s.lin = 0f; s.rise = 0f; s.glow = 0f; }  // la nueva empieza apagada
         fromA = new float[n]; fromS = new float[n]; fromB = new float[n];
         toA = new float[n]; toS = new float[n]; toB = new float[n];
         for (int i = 0; i < n; i++) {
@@ -3204,7 +3232,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         int i = fullIdx;
         if (i < 0 || i >= lines.length) return;
         if (!(Store.flag(this, "karaoke", true) || Store.flag(this, "letters", false))) {
-            for (LineSpan sp : lines[i].sp) sp.color = LYR_ON;
+            for (LineSpan sp : lines[i].sp) { sp.color = LYR_ON; sp.lin = 1f; }
             lines[i].invalidate();
             return;
         }
