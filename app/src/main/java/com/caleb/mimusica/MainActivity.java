@@ -858,8 +858,11 @@ public class MainActivity extends Activity implements ServiceConnection {
         }
     }
 
+    GradientDrawable nextTint;
+
     void applyAccent() {
         if (playBg == null) return;
+        if (nextTint != null) nextTint.setColor((acc & 0xFFFFFF) | 0x4D000000);
         playBg.setColor(acc);
         miniFill.setBackgroundColor(acc);
         if (!barTinted) {
@@ -1524,7 +1527,7 @@ public class MainActivity extends Activity implements ServiceConnection {
         GradientDrawable mb = new GradientDrawable();
         mb.setShape(GradientDrawable.OVAL);
         mb.setColor(0xB32A2A32);
-        more.setBackground(mb);
+        if (ls) more.setBackground(mb);
         more.setPadding(dp(8), dp(8), dp(8), dp(8));
         more.setOnClickListener(v -> {
             Track cur = svc == null ? null : svc.current();
@@ -1748,9 +1751,14 @@ public class MainActivity extends Activity implements ServiceConnection {
             final com.caleb.mimusica.nowplaying.BackdropHandle bh = com.caleb.mimusica.nowplaying.Backdrop.create(this);
             bh.setSeam(ls ? 0 : heroH);
             bh.setStyle(Store.flag(this, "bggrad", false) ? com.caleb.mimusica.nowplaying.BackdropKt.STYLE_GRADIENT : com.caleb.mimusica.nowplaying.BackdropKt.STYLE_MESH);
-            if (pMore != null) pMore.setBackground(bh.glass(1000f, dp(1), 0));       // botones redondos: vidrio esmerilado
+            if (pMore != null && ls) pMore.setBackground(bh.glass(1000f, dp(1), 0));       // vertical: solo los tres puntos, sin círculo
             if (ls && pHeart != null) pHeart.setBackground(bh.glass(1000f, dp(1), 0));
-            if (!ls) nextCard.setBackground(bh.glass(dp(22), dp(1), 84));     // vidrio esmerilado real: se ve el fondo desenfocado detrás
+            if (!ls) {                                   // vidrio esmerilado real + un tinte del color de la portada
+                nextTint = new GradientDrawable();
+                nextTint.setCornerRadius(dp(22));
+                nextTint.setColor((acc & 0xFFFFFF) | 0x4D000000);
+                nextCard.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{bh.glass(dp(22), dp(1), 84), nextTint}));
+            }
             bh.onReady = () -> { if (meshBd == bh) { Bitmap pv = bh.preview(seamFrac()); tintBars(pv); navTint(pv); } };
             FrameLayout wrap = new FrameLayout(this);
             wrap.addView(bh.getView(), new FrameLayout.LayoutParams(MATCH, MATCH));
